@@ -8,6 +8,7 @@ import {
   CheckboxRow,
   RadioRow,
 } from "@domicile-desktop/sdk-component-library/ChoiceRow";
+import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import { useState } from "react";
 import { css } from "../styled-system/css";
@@ -336,7 +337,10 @@ const Preview = ({
   );
 };
 
-/** The frozen desk, outlining `outlined`, and dragged when `onDrag` is set. */
+/**
+ * The frozen desk, outlining `outlined`, and dragged when `onDrag` is set. Its
+ * box waits for the frame.
+ */
 const Desk = ({
   desk,
   drawing,
@@ -356,24 +360,34 @@ const Desk = ({
       src={desk.frame}
     />
   );
-  return onDrag === undefined ? (
-    <div className={deskStyles} style={fitted(desk)}>
-      {image}
-      {drawing?.layer(desk)}
-      <Outlines frame={desk} outlined={outlined} />
-    </div>
-  ) : (
-    <Dragged
-      frame={desk}
-      label="Drag to pick an area"
-      onDrag={onDrag}
-      outlined={outlined}
-      style={fitted(desk)}
-    >
-      {image}
-      {drawing?.layer(desk)}
-    </Dragged>
-  );
+  if (desk.frame === undefined) {
+    return (
+      <div className={previewBoxStyles} style={fitted(desk)}>
+        <Loading>Taking the picture…</Loading>
+      </div>
+    );
+  } else if (onDrag === undefined) {
+    return (
+      <div className={deskStyles} style={fitted(desk)}>
+        {image}
+        {drawing?.layer(desk)}
+        <Outlines frame={desk} outlined={outlined} />
+      </div>
+    );
+  } else {
+    return (
+      <Dragged
+        frame={desk}
+        label="Drag to pick an area"
+        onDrag={onDrag}
+        outlined={outlined}
+        style={fitted(desk)}
+      >
+        {image}
+        {drawing?.layer(desk)}
+      </Dragged>
+    );
+  }
 };
 
 /**

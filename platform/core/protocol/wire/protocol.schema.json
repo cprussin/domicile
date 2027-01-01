@@ -4277,8 +4277,11 @@
           "$ref": "#/$defs/DeskRect"
         },
         "frame": {
-          "description": "The frame, as a `data:` URL of a PNG.",
-          "type": "string"
+          "description": "The frame, as a `data:` URL of a PNG. Absent until it is encoded: the\ndialog opens first, and is sent again with it.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "height": {
           "type": "integer",
@@ -4305,7 +4308,6 @@
         }
       },
       "required": [
-        "frame",
         "width",
         "height",
         "monitors",

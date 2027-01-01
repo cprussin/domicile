@@ -2337,6 +2337,21 @@ describe("PortalDialogs", () => {
       expect(windows.actual).toEqual(windows.expected);
     });
 
+    it("keeps what is picked when the desk's picture arrives", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      const asked = from("org.example.Shooter", 1);
+      host.push([
+        PortalRequest.Screenshot(asked, { ...FROZEN, frame: undefined }),
+      ]);
+      expect(screen.getByText("Taking the picture…")).toBeVisible();
+      await userEvent.click(screen.getByRole("radio", { name: "HDMI-A-1" }));
+
+      host.push([PortalRequest.Screenshot(asked, FROZEN)]);
+      expect(screen.getByRole("img", { name: "The desk" })).toBeVisible();
+      expect(screen.getByRole("radio", { name: "HDMI-A-1" })).toBeChecked();
+    });
+
     it("outlines the pick on the desk, with its size", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);

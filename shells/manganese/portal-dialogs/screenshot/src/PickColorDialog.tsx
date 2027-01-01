@@ -9,11 +9,15 @@ import type {
 } from "@domicile-desktop/sdk/portal";
 import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
+
+/** What the desk's box says until its frame comes. */
+const WAITING = "Taking the picture…";
 
 /** How many times the magnifier enlarges the frame. */
 const ZOOM = 12;
@@ -58,8 +62,8 @@ type Props = {
 
 /**
  * Picks a pixel of a frozen desk, with a magnifier around the crosshair. The
- * pointer or the arrow keys move it; a click or Enter picks. Dismissing it
- * cancels.
+ * pointer or the arrow keys move it; a click or Enter picks, once the desk's
+ * frame comes. Dismissing it cancels.
  */
 export const PickColorDialog = ({
   answer,
@@ -104,11 +108,18 @@ export const PickColorDialog = ({
       <p className={askerStyles}>{`${asker} asks`}</p>
       <div className={layoutStyles}>
         <button
-          aria-label={`Pick the pixel at ${String(at.x)}, ${String(at.y)}`}
+          aria-disabled={body.frame === undefined}
+          aria-label={
+            body.frame === undefined
+              ? WAITING
+              : `Pick the pixel at ${String(at.x)}, ${String(at.y)}`
+          }
           className={deskStyles}
           // The pointer moves the crosshair, so a click or Enter picks it.
           onClick={() => {
-            answer(Answer.PickColor(at));
+            if (body.frame !== undefined) {
+              answer(Answer.PickColor(at));
+            }
           }}
           onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
             const step = STEPS[event.key];
@@ -124,19 +135,30 @@ export const PickColorDialog = ({
           onPointerMove={(event) => {
             setAt(pointAt(event));
           }}
+          style={{
+            aspectRatio: `${String(body.width)} / ${String(body.height)}`,
+          }}
           type="button"
         >
-          <img
-            alt="The desk"
-            className={frameStyles}
-            draggable={false}
-            src={body.frame}
-          />
+          {body.frame === undefined ? (
+            <Loading>{WAITING}</Loading>
+          ) : (
+            <img
+              alt="The desk"
+              className={frameStyles}
+              draggable={false}
+              src={body.frame}
+            />
+          )}
         </button>
         <div
           aria-hidden
           className={magnifierStyles}
-          style={magnified(body, at)}
+          style={
+            body.frame === undefined
+              ? undefined
+              : magnified(body.frame, body, at)
+          }
         />
       </div>
     </ModalDialog>
@@ -192,9 +214,10 @@ const moved = (
   y: Math.min(frame.height - 1, Math.max(0, at.y + step.y)),
 });
 
-/** The magnifier's view of `desk`, centered on pixel `at`. */
+/** The magnifier's view of `desk`'s `frame`, centered on pixel `at`. */
 const magnified = (
-  desk: FrozenDesk,
+  frame: string,
+  desk: { width: number; height: number },
   at: FramePoint,
 ): {
   backgroundImage: string;
@@ -204,7 +227,7 @@ const magnified = (
   const offset = (pixel: number) =>
     `${String(MAGNIFIER / 2 - (pixel + 0.5) * ZOOM)}px`;
   return {
-    backgroundImage: `url("${desk.frame}")`,
+    backgroundImage: `url("${frame}")`,
     backgroundPosition: `${offset(at.x)} ${offset(at.y)}`,
     backgroundSize: `${String(desk.width * ZOOM)}px ${String(desk.height * ZOOM)}px`,
   };

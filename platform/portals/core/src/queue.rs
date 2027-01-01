@@ -251,8 +251,9 @@ pub async fn ask(
 }
 
 /// [`ask`], for a dialog of the session at `session_handle`: closing the
-/// session takes the dialog down, answered [`PortalAnswer::Refused`].
-#[allow(clippy::too_many_arguments)] // `ask`'s, and the session.
+/// session takes the dialog down, answered [`PortalAnswer::Refused`]. `shown`
+/// gets the dialog's id once the shell has it, to [`Queue::revise`] it.
+#[allow(clippy::too_many_arguments)] // `ask`'s, the session and `shown`.
 pub async fn ask_in_session(
     queue: &Arc<Queue>,
     server: &ObjectServer,
@@ -262,13 +263,15 @@ pub async fn ask_in_session(
     app_id: String,
     parent_window: &str,
     kind: PortalKind,
+    shown: impl FnOnce(u32),
 ) -> PortalAnswer {
     let call = Call::open(queue, server, header, handle).await;
     match session::closing(server, session_handle).await {
         Ok(closing) => {
             let withdrawing = Arc::clone(queue);
             let noted = move |id| closing.also(move || withdrawing.withdraw(id));
-            call.ask_noting(app_id, parent_window, kind, noted).await
+            call.ask_noting(app_id, parent_window, kind, noted, shown)
+                .await
         }
         Err(why) => {
             debug!(%why, %session_handle, "a dialog's session closed before it was asked");
@@ -312,16 +315,31 @@ impl<'a> Call<'a> {
     /// Put a dialog of `kind` to the shell and wait for its answer. See
     /// [`ask`].
     pub async fn ask(self, app_id: String, parent_window: &str, kind: PortalKind) -> PortalAnswer {
-        self.ask_noting(app_id, parent_window, kind, |_| ()).await
+        self.ask_showing(app_id, parent_window, kind, |_| ()).await
     }
 
-    /// [`Self::ask`], handing `noted` the dialog's id once it is queued.
+    /// [`Self::ask`], handing `shown` the dialog's id once the shell has it, to
+    /// [`Queue::revise`] it.
+    pub async fn ask_showing(
+        self,
+        app_id: String,
+        parent_window: &str,
+        kind: PortalKind,
+        shown: impl FnOnce(u32),
+    ) -> PortalAnswer {
+        self.ask_noting(app_id, parent_window, kind, |_| (), shown)
+            .await
+    }
+
+    /// [`Self::ask_showing`], handing `noted` the dialog's id once it is
+    /// queued, before the shell has it.
     async fn ask_noting(
         self,
         app_id: String,
         parent_window: &str,
         kind: PortalKind,
         noted: impl FnOnce(u32),
+        shown: impl FnOnce(u32),
     ) -> PortalAnswer {
         let answer = match self.submit(app_id, parent_window, kind) {
             Some((id, answered)) => {
@@ -329,6 +347,7 @@ impl<'a> Call<'a> {
                 // Not before: a dialog the shell shows must have a `Request`
                 // for `Close` and `UpdateChoices` to find.
                 self.queue.publish();
+                shown(id);
                 answered.await.unwrap_or(PortalAnswer::Refused)
             }
             None => PortalAnswer::Refused,
@@ -381,7 +400,19 @@ pub async fn ask_unbidden(
     parent_window: &str,
     kind: PortalKind,
 ) -> PortalAnswer {
-    ask_noting(queue, app_id, parent_window, kind, |_| ()).await
+    ask_unbidden_showing(queue, app_id, parent_window, kind, |_| ()).await
+}
+
+/// [`ask_unbidden`], handing `shown` the dialog's id once the shell has it, to
+/// [`Queue::revise`] it.
+pub async fn ask_unbidden_showing(
+    queue: &Queue,
+    app_id: String,
+    parent_window: &str,
+    kind: PortalKind,
+    shown: impl FnOnce(u32),
+) -> PortalAnswer {
+    unbidden(queue, app_id, parent_window, kind, |_| (), shown).await
 }
 
 /// [`ask_unbidden`], handing `noted` the dialog's id once it is queued, so
@@ -393,11 +424,25 @@ pub async fn ask_noting(
     kind: PortalKind,
     noted: impl FnOnce(u32),
 ) -> PortalAnswer {
+    unbidden(queue, app_id, parent_window, kind, noted, |_| ()).await
+}
+
+/// Queues a dialog with no `Request`, calling `noted` before the shell has it
+/// and `shown` after.
+async fn unbidden(
+    queue: &Queue,
+    app_id: String,
+    parent_window: &str,
+    kind: PortalKind,
+    noted: impl FnOnce(u32),
+    shown: impl FnOnce(u32),
+) -> PortalAnswer {
     let (replier, answered) = reply();
     match queue.submit(app_id, parent_window, kind, replier) {
         Ok(id) => {
             noted(id);
             queue.publish();
+            shown(id);
             answered.await.unwrap_or(PortalAnswer::Refused)
         }
         Err(_) => {

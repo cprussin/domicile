@@ -383,6 +383,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   frame, so they never capture themselves; the shell answers an area or a
   pixel in frame pixels. Saved as a PNG under
   `$XDG_PICTURES_DIR/Screenshots/`.
+  - **The dialog opens before its picture is encoded**, and after the desk is
+    shot, so it is never in the shot. Encoding a big desk takes a good part of
+    a second. `FrozenDesk` comes without `frame`, then again with it under the
+    same id (`send_frame`). The screen cast picker's desk does too.
   - **Copy, or Ctrl+C, in the picker copies the pick** (desk, screen,
     window or area) to the clipboard as a PNG and closes it (`copy` on the answer). It
     becomes a clipboard history row. An application that asked still gets

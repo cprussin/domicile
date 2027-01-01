@@ -22,10 +22,12 @@ const PREVIEW = `data:image/png;base64,${Buffer.from(
   ]),
 ).toString("base64")}`;
 
+const DESK_FRAME = "data:image/png;base64,AA==";
+
 /** A 300x100 frame of a desk 150x50 logical pixels big, with one window. */
 const DESK: FrozenDesk = {
   desk: { position: [0, 0], size: [150, 50] },
-  frame: "data:image/png;base64,AA==",
+  frame: DESK_FRAME,
   height: 100,
   monitors: [],
   width: 300,
@@ -55,14 +57,14 @@ const dialog = (
 ) => {
   const answers: PortalAnswer[] = [];
   const drawn: Drawn[] = [];
-  const offering = (titles: readonly string[]) => (
+  const offering = (titles: readonly string[], body = desk) => (
     <ScreenshotDialog
       answer={(answer) => {
         answers.push(answer);
       }}
       apps={() => ({ icon: undefined, name: "Kitty" })}
       asker={undefined}
-      body={desk}
+      body={body}
       browserWindows={titles.map(browserWindow)}
       drawMarkedUp={(picture, crop, marks) => {
         drawn.push({ crop, marks, picture });
@@ -81,6 +83,9 @@ const dialog = (
     drawn,
     show: (titles: readonly string[]) => {
       rerender(offering(titles));
+    },
+    showDesk: (body: FrozenDesk) => {
+      rerender(offering(open, body));
     },
   };
 };
@@ -162,6 +167,48 @@ const surface = () =>
   screen.getByRole("application", { name: "Screenshot to mark up" });
 
 describe(ScreenshotDialog, () => {
+  describe("before the desk's picture arrives", () => {
+    const UNSEEN: FrozenDesk = { ...DESK, frame: undefined };
+
+    it("says it is taken, then shows it", () => {
+      const { showDesk } = dialog(undefined, undefined, UNSEEN);
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Taking the picture…",
+      );
+      expect(screen.queryByRole("img", { name: "The desk" })).toBeNull();
+
+      showDesk(DESK);
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("img", { name: "The desk" })).toBeVisible();
+    });
+
+    it("saves what is picked", async () => {
+      const { answers } = dialog(undefined, undefined, UNSEEN);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(answers).toMatchObject([
+        { area: { height: 100, width: 300, x: 0, y: 0 } },
+      ]);
+    });
+
+    it("selects an area on screen", async () => {
+      const { answers } = dialog(undefined, undefined, UNSEEN);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      drag(
+        screen.getByRole("application", { name: "Drag to select an area" }),
+        [10, 10],
+        [60, 40],
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(answers).toMatchObject([
+        { area: { height: 60, width: 100, x: 20, y: 20 } },
+      ]);
+    });
+  });
+
   describe("marking up in the dialog", () => {
     it("saves the pick with the marks drawn on it", async () => {
       const { answers, drawn } = dialog();
@@ -178,7 +225,7 @@ describe(ScreenshotDialog, () => {
         {
           crop: { height: 100, width: 300, x: 0, y: 0 },
           marks: [Marks.Box([20, 20], [40, 60], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
@@ -359,7 +406,7 @@ describe(ScreenshotDialog, () => {
         {
           crop: { height: 60, width: 100, x: 20, y: 20 },
           marks: [Marks.Arrow([40, 40], [60, 60], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
@@ -388,7 +435,7 @@ describe(ScreenshotDialog, () => {
           // The area stops at the desk's end.
           crop: { height: 40, width: 100, x: 200, y: 60 },
           marks: [Marks.Arrow([220, 80], [240, 90], "#ef4444", 8)],
-          picture: DESK.frame,
+          picture: DESK_FRAME,
         },
       ]);
     });

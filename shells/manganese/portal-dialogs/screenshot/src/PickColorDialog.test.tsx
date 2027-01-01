@@ -39,4 +39,29 @@ describe(PickColorDialog, () => {
 
     expect(answers).toStrictEqual([PortalAnswer.PickColor({ x: 10, y: 20 })]);
   });
+
+  it("picks nothing until the desk's picture arrives", () => {
+    const answers: Answered[] = [];
+    const showing = (body: FrozenDesk) => (
+      <PickColorDialog
+        answer={(answer) => {
+          answers.push(answer);
+        }}
+        asker="Paint"
+        body={body}
+        presence={{ onOpenChangeComplete: () => undefined, open: true }}
+        screen={undefined}
+      />
+    );
+    const { rerender } = render(showing({ ...DESK, frame: undefined }));
+    const desk = screen.getByRole("button", { name: "Taking the picture…" });
+    fireEvent.click(desk);
+    expect(answers).toStrictEqual([]);
+
+    rerender(showing(DESK));
+    // The same button, so the keyboard stays on it.
+    expect(screen.getByRole("button", { name: /^Pick the pixel/ })).toBe(desk);
+    fireEvent.click(desk);
+    expect(answers).toStrictEqual([PortalAnswer.PickColor({ x: 150, y: 50 })]);
+  });
 });

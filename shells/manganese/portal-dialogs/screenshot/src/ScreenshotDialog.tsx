@@ -303,22 +303,27 @@ export const ScreenshotDialog = ({
             setPicking(false);
           }}
           frozen={body}
-          markup={{
-            layer: (region) => (
-              <MarkupLayer
-                color={markup.color}
-                crop={frameBoxOf(body, region)}
-                density={densityOf(body)}
-                marks={marks}
-                onMark={markup.mark}
-                // The frozen desk is under it. Drawn again, its pixels would
-                // shift as the area is dragged.
-                picture={undefined}
-                tool={markup.tool}
-              />
-            ),
-            tools: <MarkupTools {...markup} />,
-          }}
+          // Marks need the frame to be saved on.
+          markup={
+            body.frame === undefined
+              ? undefined
+              : {
+                  layer: (region) => (
+                    <MarkupLayer
+                      color={markup.color}
+                      crop={frameBoxOf(body, region)}
+                      density={densityOf(body)}
+                      marks={marks}
+                      onMark={markup.mark}
+                      // The frozen desk is under it. Drawn again, its pixels would
+                      // shift as the area is dragged.
+                      picture={undefined}
+                      tool={markup.tool}
+                    />
+                  ),
+                  tools: <MarkupTools {...markup} />,
+                }
+          }
           {...picker}
           screen={screen}
         />
@@ -547,8 +552,8 @@ const previewedOf = (pick: Pick): PreviewedWindow | undefined => {
 
 /**
  * What marking `pick` up draws on: an area of the frozen desk, or a window's
- * own frame once `preview` has drawn it. `undefined` while it draws or when
- * it could not.
+ * own frame, once either has come. `undefined` until then, or when a window
+ * could not be drawn.
  */
 const picturedOf = (
   pick: Pick,
@@ -576,13 +581,16 @@ const picturedOf = (
   }
 };
 
-/** `area` of `desk`'s frame. */
-const onDesk = (desk: FrozenDesk, area: ShotRect): Pictured => ({
-  crop: area,
-  density: densityOf(desk),
-  picture: desk.frame,
-  size: { height: desk.height, width: desk.width },
-});
+/** `area` of `desk`'s frame, or `undefined` until it comes. */
+const onDesk = (desk: FrozenDesk, area: ShotRect): Pictured | undefined =>
+  desk.frame === undefined
+    ? undefined
+    : {
+        crop: area,
+        density: densityOf(desk),
+        picture: desk.frame,
+        size: { height: desk.height, width: desk.width },
+      };
 
 /** `desk`'s frame pixels to its logical pixel. */
 const densityOf = (desk: FrozenDesk): number => desk.width / desk.desk.size[0];

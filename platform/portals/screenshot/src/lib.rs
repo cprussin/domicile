@@ -31,7 +31,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use domicile_casting::{Casting, Desk};
 use domicile_host::uri::file_uri;
-use domicile_portal::queue::{ask, ask_unbidden, Queue};
+use domicile_portal::queue::{ask, ask_unbidden_showing, Call, Queue};
 
 /// Takes a frame of the whole desk, or says why it cannot.
 pub type Shoot =
@@ -124,17 +124,15 @@ impl Screenshot {
             }
             let desk = self.desk().await?;
             let shot = if interactive {
-                let frozen = frozen(&desk);
-                let answer = ask(
-                    &self.queue,
-                    server,
-                    &header,
-                    handle,
-                    app_id,
-                    &parent_window,
-                    PortalKind::Screenshot(frozen),
-                )
-                .await;
+                let answer = Call::open(&self.queue, server, &header, handle)
+                    .await
+                    .ask_showing(
+                        app_id,
+                        &parent_window,
+                        PortalKind::Screenshot(frozen(&desk)),
+                        |id| send_frame(&self.queue, id, &desk),
+                    )
+                    .await;
                 let picked = picked(&self.shots, &desk, answer)
                     .await
                     .map_err(|unpicked| match unpicked {
@@ -152,7 +150,7 @@ impl Screenshot {
                 }
                 picked.shot
             } else {
-                desk.shot
+                desk.shot.clone()
             };
             let path = (self.shots.save)(&shot).map_err(|why| -> u32 {
                 tracing::error!(%why, "a screenshot could not be saved");
@@ -183,16 +181,12 @@ impl Screenshot {
         let picked = async {
             let desk = self.desk().await?;
             let kind = PortalKind::PickColor(frozen(&desk));
-            match ask(
-                &self.queue,
-                server,
-                &header,
-                handle,
-                app_id,
-                &parent_window,
-                kind,
-            )
-            .await
+            match Call::open(&self.queue, server, &header, handle)
+                .await
+                .ask_showing(app_id, &parent_window, kind, |id| {
+                    send_frame(&self.queue, id, &desk)
+                })
+                .await
             {
                 PortalAnswer::PickColor { x, y } => Ok(color_at(&desk.shot, x, y)),
                 answer => Err(answer.response().max(1)),
@@ -215,8 +209,8 @@ impl Screenshot {
 
 impl Screenshot {
     /// A frame of the desk, or response `2`.
-    async fn desk(&self) -> Result<Desk, u32> {
-        (self.shots.shoot)().await.map_err(|why| {
+    async fn desk(&self) -> Result<Arc<Desk>, u32> {
+        (self.shots.shoot)().await.map(Arc::new).map_err(|why| {
             tracing::error!(%why, "the desk could not be shot for a screenshot");
             2
         })
@@ -337,12 +331,13 @@ async fn keep(connection: &zbus::Connection, app_id: &str, allowed: bool) {
 /// as for an interactive screenshot, through `shots.save`, or through
 /// `shots.copy` alone when the user copied it.
 pub async fn for_the_shell(
-    queue: &Queue,
+    queue: &Arc<Queue>,
     shots: &Shots,
     file: Option<PathBuf>,
 ) -> Result<Kept, SystemError> {
     let desk = (shots.shoot)()
         .await
+        .map(Arc::new)
         .map_err(|why| other(format!("the desk could not be shot: {why}")))?;
     match file {
         Some(file) => std::fs::write(&file, encode(&desk.shot))
@@ -350,7 +345,10 @@ pub async fn for_the_shell(
             .map_err(|why| other(format!("the screenshot could not be written: {why}"))),
         None => {
             let kind = PortalKind::Screenshot(frozen(&desk));
-            let answer = ask_unbidden(queue, SHELL_APP_ID.into(), "", kind).await;
+            let answer = ask_unbidden_showing(queue, SHELL_APP_ID.into(), "", kind, |id| {
+                send_frame(queue, id, &desk)
+            })
+            .await;
             match picked(shots, &desk, answer).await {
                 Ok(Picked { shot, copy: true }) => (shots.copy)(encode(&shot))
                     .map(|()| Kept::Copied)
@@ -685,10 +683,10 @@ pub fn now() -> Taken {
     }
 }
 
-/// `desk` as the shell's picker shows it.
+/// `desk` as the shell's picker opens with it, before [`send_frame`].
 pub fn frozen(desk: &Desk) -> FrozenDesk {
     FrozenDesk {
-        frame: data_url("image/png", &encode(&desk.shot)),
+        frame: None,
         width: desk.shot.width,
         height: desk.shot.height,
         monitors: desk.monitors.clone(),
@@ -698,6 +696,25 @@ pub fn frozen(desk: &Desk) -> FrozenDesk {
             size: (desk.place.2, desk.place.3),
         },
     }
+}
+
+/// Sends dialog `id` the picture of `desk` once it is encoded, which takes a
+/// while for several large monitors. On a thread of its own, as the dialog may
+/// be answered meanwhile.
+pub fn send_frame(queue: &Arc<Queue>, id: u32, desk: &Arc<Desk>) {
+    let queue = Arc::clone(queue);
+    let desk = Arc::clone(desk);
+    std::thread::spawn(move || {
+        let frame = data_url("image/png", &encode(&desk.shot));
+        let sent = queue.revise(id, |kind| {
+            kind.frozen_desk_mut()
+                .expect("a dialog sent a frame shows a frozen desk")
+                .frame = Some(frame);
+        });
+        if let Err(why) = sent {
+            tracing::debug!(%id, %why, "a dialog was answered before its picture was ready");
+        }
+    });
 }
 
 /// Whether boolean option `name` is set. Absent, or of another type, is
@@ -1042,6 +1059,16 @@ mod tests {
             .expect("the queue published")
     }
 
+    /// The picture the first of `asked` shows of the desk.
+    fn framed(asked: &[PortalRequest]) -> String {
+        asked[0]
+            .kind
+            .clone()
+            .frozen_desk_mut()
+            .and_then(|desk| desk.frame.take())
+            .expect("a dialog over the desk, with its picture")
+    }
+
     /// The PNG `uri` names: its size and straight RGBA pixels.
     fn png_at(uri: &OwnedVariant) -> ((u32, u32), Vec<u8>) {
         let uri = String::try_from(uri.try_clone().expect("cloned")).expect("a string");
@@ -1208,7 +1235,8 @@ mod tests {
         else {
             panic!("a picker, not {:?}", asked[0].kind);
         };
-        assert!(frame.starts_with("data:image/png;base64,"));
+        // It opens without waiting for its picture, which follows.
+        assert_eq!(*frame, None);
         assert_eq!((*width, *height), (2, 1));
         assert_eq!((monitors.len(), windows.len()), (2, 1));
         assert_eq!(windows[0].app_id, "kitty");
@@ -1219,6 +1247,7 @@ mod tests {
                 size: (2, 1),
             }
         );
+        assert!(framed(&next(&served)).starts_with("data:image/png;base64,"));
         served.queue.answer(
             asked[0].id,
             PortalAnswer::Screenshot {

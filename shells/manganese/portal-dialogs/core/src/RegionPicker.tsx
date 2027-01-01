@@ -28,7 +28,7 @@ type Props = {
   back: () => void;
   /**
    * The desk to draw under the selection, which stays on it; the live desk
-   * shows without it.
+   * shows without it, and until its frame comes.
    */
   frozen?: FrozenDesk | undefined;
   /**
@@ -231,7 +231,7 @@ export const RegionPicker = ({
       // Focusable, so it can hold the keyboard.
       tabIndex={-1}
     >
-      {frozen !== undefined && (
+      {frozen?.frame !== undefined && (
         <img
           alt="The desk"
           className={frozenStyles}

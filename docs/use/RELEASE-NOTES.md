@@ -11,6 +11,7 @@ _Unreleased_
 
 - The tools to draw on a screenshot are always above the picture, with no separate **Mark up** step. What you draw stays when you pick something else, and comes along to **Select on screen**. [Screenshots](SCREENSHOTS.md)
 - Selecting an area on screen shows one bar with the tools, **Back**, **Copy** and **Save**. It stays on the screen, however close to an edge the area is. Escape goes back. [Screenshots](SCREENSHOTS.md)
+- The screenshot and screen recording pickers open at once, and the picture of your desktop follows. [Screenshots](SCREENSHOTS.md)
 
 ### Fixes
 

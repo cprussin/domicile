@@ -37,11 +37,13 @@ use zbus::message::Header;
 use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
-use domicile_casting::{Candidate, Casting, CursorMode, Event, Heard, Region, Source, StreamId};
+use domicile_casting::{
+    Candidate, Casting, CursorMode, Desk, Event, Heard, Region, Source, StreamId,
+};
 use domicile_portal::queue::{ask_in_session, Queue};
 use domicile_portal::reply::{reply, Replier, Reply};
 use domicile_portal::session;
-use domicile_portal_screenshot::{frozen, Shoot};
+use domicile_portal_screenshot::{frozen, send_frame, Shoot};
 
 pub mod recording;
 
@@ -397,7 +399,8 @@ impl ScreenCast {
                         answered: (selected.types == MONITOR).then(|| Arc::clone(&self.answered)),
                         session: session_handle.clone(),
                     });
-                    let kind = dialog(&selected, &open, preview(&self.shoot).await);
+                    let desk = preview(&self.shoot).await;
+                    let kind = dialog(&selected, &open, desk.as_deref().map(frozen));
                     match ask_in_session(
                         &self.queue,
                         connection.object_server(),
@@ -407,6 +410,7 @@ impl ScreenCast {
                         app_id.clone(),
                         &parent_window,
                         kind,
+                        |id| send_preview(&self.queue, id, desk.as_ref()),
                     )
                     .await
                     {
@@ -888,13 +892,20 @@ impl Ending {
 
 /// The frame of the desk the picker previews on, taken by `shoot`. The
 /// picker draws icons in its place when the desk cannot be shot.
-pub(crate) async fn preview(shoot: &Shoot) -> Option<FrozenDesk> {
+pub(crate) async fn preview(shoot: &Shoot) -> Option<Arc<Desk>> {
     match shoot().await {
-        Ok(desk) => Some(frozen(&desk)),
+        Ok(desk) => Some(Arc::new(desk)),
         Err(why) => {
             tracing::error!(%why, "the desk could not be shot to preview a screen cast's sources");
             None
         }
+    }
+}
+
+/// Sends the picker `id` the picture of `desk` it previews on, if it has one.
+pub(crate) fn send_preview(queue: &Arc<Queue>, id: u32, desk: Option<&Arc<Desk>>) {
+    if let Some(desk) = desk {
+        send_frame(queue, id, desk);
     }
 }
 
@@ -1873,7 +1884,15 @@ mod tests {
         else {
             panic!("no desk to preview on: {:?}", items[0].kind);
         };
-        assert!(desk.frame.starts_with("data:image/png;base64,"));
+        // It opens without waiting for its picture, which follows.
+        assert_eq!(desk.frame, None);
+        let (mut items, _) = next(&served.published);
+        let frame = items[0]
+            .kind
+            .frozen_desk_mut()
+            .and_then(|desk| desk.frame.take())
+            .expect("its picture");
+        assert!(frame.starts_with("data:image/png;base64,"));
         assert_eq!((desk.width, desk.height), (1, 1));
         served.queue.answer(items[0].id, PortalAnswer::Canceled);
         starting.join().expect("Start returned");

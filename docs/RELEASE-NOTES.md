@@ -4,6 +4,14 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+## 1.5.0
+
+_Unreleased_
+
+### Breaking changes
+
+- A screenshot, color or screen cast request arrives before its picture: `FrozenDesk.frame` is `undefined` at first, and the request comes again with it under the same `id`. Show that it is loading until then. [Portals](PORTALS.md#key-decisions)
+
 ## 1.4.0
 
 _January 2, 2027_

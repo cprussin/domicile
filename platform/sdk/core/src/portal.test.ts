@@ -879,6 +879,29 @@ describe("watchPortalRequests", () => {
     ]);
   });
 
+  it("reads a frozen desk before its frame", async () => {
+    const host = new FakeHost();
+    const requests = watched(host);
+    host.push([
+      {
+        app_id: "domicile-shell",
+        body: {
+          desk: { position: [0, 0], size: [150, 50] },
+          height: 100,
+          monitors: [],
+          width: 300,
+          windows: [],
+        },
+        id: 5,
+        kind: "screenshot",
+      },
+    ]);
+
+    expect(await requests).toMatchObject([
+      { body: { height: 100, width: 300 }, kind: PortalKind.Screenshot },
+    ]);
+  });
+
   it("keeps a kind it does not know, to be refused", async () => {
     const host = new FakeHost();
     const requests = watched(host);
