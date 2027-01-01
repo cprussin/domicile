@@ -478,9 +478,11 @@ export const prepareApp = async (
         // as the host exits. A killed `domicile` would leave its command
         // running with the host's stderr, which `domicile open --electron`
         // passes on until every writer closes it.
-        const inhibitor = spawn("domicile", ["inhibit-idle", "--", "cat"], {
-          stdio: ["pipe", "ignore", "inherit"],
-        });
+        const inhibitor = spawn(
+          "domicile",
+          ["inhibit-idle", "--app", pkg.appId, "--", "cat"],
+          { stdio: ["pipe", "ignore", "inherit"] },
+        );
         return { stop: () => inhibitor.stdin.end() };
       }),
       protocol: {

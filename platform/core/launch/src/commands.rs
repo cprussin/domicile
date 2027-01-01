@@ -718,13 +718,23 @@ pub const COMMANDS: &[Command] = &[
         group: Group::Desktop,
         takes: "-- <command>...",
         summary: "Keep the screens on while it runs",
-        forms: &[],
+        forms: &[
+            "inhibit-idle -- <command>...",
+            "inhibit-idle --app <app-id> -- <command>...",
+        ],
         about: &[
             "Runs a command and keeps the screens on, and the desktop unlocked, \
              until it exits, like `systemd-inhibit --what=idle`. Exits as the \
              command does. `--` is needed only when the command starts with `-`.",
         ],
-        sections: &[],
+        sections: &[Section {
+            title: "Options",
+            entries: &[(
+                "--app <app-id>",
+                "The app the command runs for, which the shell lists as keeping the \
+                 screens on. Left out, the command's program",
+            )],
+        }],
         examples: &["domicile inhibit-idle -- rsync -a ~/photos backup:photos"],
         see_also: &["idle-time", "status"],
     },

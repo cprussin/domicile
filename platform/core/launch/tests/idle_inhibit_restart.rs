@@ -32,8 +32,11 @@ fn the_next_compositor_holds_the_screens_on() {
         ),
     ];
     let ours = bus.connect();
-    let running =
-        std::thread::spawn(move || inhibit_idle_on(&ours, &command, |said| panic!("{said}")));
+    let running = std::thread::spawn(move || {
+        inhibit_idle_on(&ours, Some("com.example.Chat"), &command, |said| {
+            panic!("{said}")
+        })
+    });
     let first = holds.recv_timeout(ARRIVES_WITHIN);
     let until = Instant::now() + ARRIVES_WITHIN;
     while !started.exists() && Instant::now() < until {
@@ -47,8 +50,12 @@ fn the_next_compositor_holds_the_screens_on() {
     std::fs::write(&done, "").unwrap();
     let status = running.join().unwrap().expect("the command ran");
     assert!(status.success());
-    assert_eq!(first.as_deref(), Ok("sh"));
-    assert_eq!(second.as_deref(), Ok("sh"), "the new compositor was asked");
+    assert_eq!(first.as_deref(), Ok("com.example.Chat"));
+    assert_eq!(
+        second.as_deref(),
+        Ok("com.example.Chat"),
+        "the new compositor was asked"
+    );
 }
 
 /// A screen saver that says who holds the screens on.

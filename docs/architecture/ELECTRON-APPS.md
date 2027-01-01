@@ -951,9 +951,9 @@ place, so a gap is plain the first time it's hit.
 - After the host exits, the launcher passes the pipe on until every writer
   closes it, and a host the app relaunched that gives up shows "<app>
   couldn't open" too. So nothing the host starts may outlive it holding its
-  stderr: its idle hold runs `domicile inhibit-idle -- cat`, which ends when
-  its stdin closes, and `domicile subscribe` ends when the reader of its
-  stdout goes.
+  stderr: its idle hold runs `domicile inhibit-idle --app <app-id> -- cat`,
+  which ends when its stdin closes, and `domicile subscribe` ends when the
+  reader of its stdout goes.
 
 ### Every API
 

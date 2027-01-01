@@ -9,10 +9,18 @@ use domicile_launch::idle_inhibit::{exit_code, holder};
 #[test]
 fn a_hold_is_named_by_its_programs_file_name() {
     assert_eq!(
-        holder(&["/usr/bin/mpv".to_string(), "film.mkv".to_string()]),
+        holder(None, &["/usr/bin/mpv".to_string(), "film.mkv".to_string()]),
         "mpv"
     );
-    assert_eq!(holder(&["make".to_string()]), "make");
+    assert_eq!(holder(None, &["make".to_string()]), "make");
+}
+
+#[test]
+fn a_hold_for_an_app_is_named_by_the_app() {
+    assert_eq!(
+        holder(Some("com.example.Chat"), &["cat".to_string()]),
+        "com.example.Chat"
+    );
 }
 
 #[test]

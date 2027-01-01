@@ -1,11 +1,11 @@
-//! `domicile inhibit-idle -- <command>`: run a command and keep the screens
-//! on until it exits, like `systemd-inhibit --what=idle`.
+//! `domicile inhibit-idle [--app <app-id>] -- <command>`: run a command and
+//! keep the screens on until it exits, like `systemd-inhibit --what=idle`.
 //!
 //! The hold is an `org.freedesktop.ScreenSaver` `Inhibit`, which the
-//! compositor serves for browsers and video players. It names the command, so
-//! a shell's list of what holds the desktop awake shows it, and it ends when
-//! this process leaves the bus, however it ends. It is taken again from a
-//! compositor that restarts meanwhile.
+//! compositor serves for browsers and video players. It names the app it is
+//! for, else the command, so a shell's list of what holds the desktop awake
+//! shows it, and it ends when this process leaves the bus, however it ends. It
+//! is taken again from a compositor that restarts meanwhile.
 
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex};
@@ -18,9 +18,14 @@ use crate::notification::session_bus;
 const SCREEN_SAVER: &str = "org.freedesktop.ScreenSaver";
 const PATH: &str = "/org/freedesktop/ScreenSaver";
 
-/// What a hold for `command` is called: its program's file name, as a shell
-/// lists it among what holds the desktop awake.
-pub fn holder(command: &[String]) -> String {
+/// What a hold is called, as a shell lists it among what holds the desktop
+/// awake: the id of the `app` it is for, else the file name of `command`'s
+/// program.
+pub fn holder(app: Option<&str>, command: &[String]) -> String {
+    app.map_or_else(|| program_name(command), str::to_string)
+}
+
+fn program_name(command: &[String]) -> String {
     command
         .first()
         .map(|program| {
@@ -52,31 +57,36 @@ pub fn held_command(command: &[String]) -> Command {
     held
 }
 
-/// Holds the desktop awake, runs `command` until it exits, and returns how
-/// it ended. Errs, before running anything, when no desktop holds the
-/// screen saver's name on the session bus. `say` is told when a desktop that
-/// restarted does not hold it.
-pub fn inhibit_idle(command: &[String], say: fn(&str)) -> Result<ExitStatus, String> {
+/// Holds the desktop awake for `app`, else for `command` itself, runs
+/// `command` until it exits, and returns how it ended. Errs, before running
+/// anything, when no desktop holds the screen saver's name on the session bus.
+/// `say` is told when a desktop that restarted does not hold it.
+pub fn inhibit_idle(
+    app: Option<&str>,
+    command: &[String],
+    say: fn(&str),
+) -> Result<ExitStatus, String> {
     let bus = session_bus().map_err(|why| format!("could not reach the session bus: {why}"))?;
-    inhibit_idle_on(&bus, command, say)
+    inhibit_idle_on(&bus, app, command, say)
 }
 
 /// [`inhibit_idle`], with the hold taken on `bus`.
 pub fn inhibit_idle_on(
     bus: &zbus::Connection,
+    app: Option<&str>,
     command: &[String],
     say: fn(&str),
 ) -> Result<ExitStatus, String> {
     let (program, _) = command
         .split_first()
         .ok_or_else(|| "there is no command to run".to_string())?;
-    let holder = holder(command);
+    let holder = holder(app, command);
     // Before the first hold, so a compositor that restarts right after it is
     // not missed.
     let next = compositors_to_come(bus)
         .map_err(|why| format!("could not watch for the desktop on the session bus: {why}"))?;
     let cookie = hold(bus, &holder).map_err(|why| {
-        format!("the desktop did not hold the screens on, so {holder} was not run: {why}")
+        format!("the desktop did not hold the screens on, so {program} was not run: {why}")
     })?;
     let cookie = Arc::new(Mutex::new(cookie));
     hold_again(bus.clone(), holder, next, Arc::clone(&cookie), say);
@@ -98,7 +108,7 @@ pub fn inhibit_idle_on(
 /// Asks the compositor on `bus` to hold the screens on for `holder`, and
 /// returns the hold's cookie.
 fn hold(bus: &zbus::Connection, holder: &str) -> zbus::Result<u32> {
-    let reason = format!("domicile inhibit-idle is running {holder}");
+    let reason = format!("domicile inhibit-idle keeps the screens on for {holder}");
     zbus::block_on(bus.call_method(
         Some(SCREEN_SAVER),
         PATH,

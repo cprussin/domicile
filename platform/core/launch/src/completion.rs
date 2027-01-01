@@ -350,10 +350,16 @@ fn takes(verb: &str) -> Option<Takes> {
             rest: Some(Value::File),
         },
         "inhibit-idle" => Takes {
-            flags: &[Flag {
-                name: "--",
-                value: None,
-            }],
+            flags: &[
+                Flag {
+                    name: "--app",
+                    value: Some(Value::Free),
+                },
+                Flag {
+                    name: "--",
+                    value: None,
+                },
+            ],
             args: &[Value::Program],
             rest: Some(Value::File),
         },
