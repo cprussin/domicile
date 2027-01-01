@@ -1731,6 +1731,7 @@
         "@domicile-desktop/sdk-component-library": "workspace:*",
         "@pandacss/dev": "catalog:",
         "react": "catalog:",
+        "react-dom": "catalog:",
       },
       "devDependencies": {
         "@cprussin/tsconfig": "catalog:",

@@ -395,6 +395,51 @@ describe(ScreenshotDialog, () => {
       ]);
     });
 
+    describe("pressing Ctrl+C while typing text", () => {
+      /** The dialog with an area selected and `text` typed on it. */
+      const typing = async (text: string) => {
+        const drawing = dialog();
+        await userEvent.click(
+          screen.getByRole("button", { name: "Select on screen" }),
+        );
+        drag(
+          screen.getByRole("application", { name: "Drag to select an area" }),
+          [10, 10],
+          [60, 40],
+        );
+        await userEvent.click(screen.getByRole("button", { name: "Text" }));
+        fireEvent.pointerDown(
+          placed(surface(), { height: 30, left: 10, top: 10, width: 50 }),
+          { button: 0, clientX: 20, clientY: 20 },
+        );
+        await userEvent.keyboard(text);
+        return drawing;
+      };
+
+      it("copies the screenshot with the text on it", async () => {
+        const { answers, drawn } = await typing("here");
+        await userEvent.keyboard("{Control>}c{/Control}");
+
+        expect(drawn).toMatchObject([
+          { marks: [{ at: [40, 40], text: "here" }] },
+        ]);
+        expect(answers).toMatchObject([{ copy: true, png: "bWFya2Vk" }]);
+      });
+
+      it("copies only the text when some is selected", async () => {
+        const { answers } = await typing("here");
+        screen
+          .getByRole<HTMLInputElement>("textbox", { name: "Text" })
+          .select();
+        await userEvent.keyboard("{Control>}c{/Control}");
+
+        expect(answers).toStrictEqual([]);
+        expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue(
+          "here",
+        );
+      });
+    });
+
     it("leaves the area where it is when dragging in the text typed", async () => {
       dialog();
       await userEvent.click(

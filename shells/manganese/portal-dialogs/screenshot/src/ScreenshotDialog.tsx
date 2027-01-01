@@ -29,12 +29,12 @@ import {
   SHELL_APP_ID,
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
-import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
 import { useEffect, useRef, useState } from "react";
 import { css } from "../styled-system/css";
+import { isCopy } from "./is-copy";
 import { MarkupEditor } from "./markup/MarkupEditor";
 import { MarkupLayer } from "./markup/MarkupLayer";
 import { MarkupTools } from "./markup/MarkupTools";
@@ -540,14 +540,6 @@ const frameBoxOf = (desk: FrozenDesk, region: Region): ShotRect => {
     y: (region.position[1] - desk.desk.position[1]) * scale,
   };
 };
-
-/** Whether `event` is Ctrl+C, with no other modifier. */
-const isCopy = (event: KeyboardEvent): boolean =>
-  event.ctrlKey &&
-  !event.altKey &&
-  !event.metaKey &&
-  !event.shiftKey &&
-  shortcutKey(event).toLowerCase() === "c";
 
 /** The window `pick` is, to draw alone, or `undefined` for an area. */
 const previewedOf = (pick: Pick): PreviewedWindow | undefined => {

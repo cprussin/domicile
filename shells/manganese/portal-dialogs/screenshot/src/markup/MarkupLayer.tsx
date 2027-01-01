@@ -1,7 +1,9 @@
 import type { ShotRect } from "@domicile-desktop/sdk/portal";
 import type { PointerEvent, ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { css } from "../../styled-system/css";
+import { isCopy } from "../is-copy";
 import type { Mark, Point } from "./marks";
 import { drawn, Mark as Marks, TEXT_SIZE, Tool } from "./marks";
 import type { Shape } from "./shapes";
@@ -139,9 +141,10 @@ export const MarkupLayer = ({
 
 /**
  * Where text is typed, at `share` of the layer. Enter or leaving it keeps the
- * text; Escape drops it. Keys and presses stop here, so Escape or Ctrl+C does
- * not also close or copy the screenshot, and a drag that selects text does not
- * move the area under it.
+ * text; Escape drops it. Ctrl+C copies the text selected, or with none keeps
+ * the text and copies the screenshot. Other keys and presses stop here, so
+ * Escape does not also close the screenshot, and a drag that selects text does
+ * not move the area under it.
  */
 const TextField = ({
   drop,
@@ -170,7 +173,13 @@ const TextField = ({
         onType(event.currentTarget.value);
       }}
       onKeyDown={(event) => {
-        event.stopPropagation();
+        const { selectionEnd, selectionStart } = event.currentTarget;
+        if (isCopy(event.nativeEvent) && selectionStart === selectionEnd) {
+          // Before the key reaches the screenshot, which is copied with it.
+          flushSync(keep);
+        } else {
+          event.stopPropagation();
+        }
         if (event.key === "Enter") {
           keep();
         } else if (event.key === "Escape") {
