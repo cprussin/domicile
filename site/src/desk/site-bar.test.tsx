@@ -16,6 +16,7 @@ const MANGANESE = {
     <Item key="workspaces" name="workspaces" />,
   ],
   right: [
+    <Item key="agents" name="agents" />,
     <Item key="settings" name="settings" />,
     <Item key="notifications" name="notifications" />,
   ],
@@ -30,10 +31,10 @@ test("keeps the launcher and workspaces but not the tray", () => {
   expect(shown(bar.center)).toBe("<i>clock</i>");
 });
 
-test("puts the site's links first on the right, and drops notifications", () => {
+test("puts the site's links after the agent on the right, and drops notifications", () => {
   const bar = siteBar(MANGANESE, <Item key="site" name="site" />);
 
-  expect(shown(bar.right)).toBe("<i>site</i><i>settings</i>");
+  expect(shown(bar.right)).toBe("<i>agents</i><i>site</i><i>settings</i>");
 });
 
 test("fails once Manganese's bar no longer has what it leaves out", () => {
