@@ -30,7 +30,7 @@ export const Compositor = ({ where }: Props) => (
             Chromium.
           </strong>{" "}
           One engine draws your desktop and your websites, and runs your
-          Electron apps too. One is the least Chromiums you&apos;ll ever run.
+          Electron apps too. The least Chromium you&apos;ll ever run.
         </p>
         <div className={actionsStyles}>
           <LinkButton href="/docs/install" size="lg">
@@ -55,6 +55,10 @@ export const Compositor = ({ where }: Props) => (
       <li>
         <strong>The shell</strong> is a web app. Restyle the whole desktop with
         CSS; rewrite it in React.
+      </li>
+      <li>
+        <strong>AI agents</strong> get a pointer and keyboard of their own, and
+        work beside you.
       </li>
     </ul>
     <Media

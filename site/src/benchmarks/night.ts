@@ -20,6 +20,15 @@ export type Night = {
     readonly restMemory: Measure;
     readonly busyMemory: Measure;
   };
+  /**
+   * Memory on the way from `restMemory` to `busyMemory`: with the browser's
+   * pages open, then with Slack too. Every night since 2026-12-31 has both;
+   * without them the site can't say how the saving grows.
+   */
+  readonly memoryOnTheWay?: {
+    readonly browser: Measure;
+    readonly browserAndSlack: Measure;
+  };
 };
 
 export const NIGHT: Night = {
@@ -59,7 +68,7 @@ export const NIGHT: Night = {
       },
     },
     inputLag: {
-      label: "Key press to screen, slowest 5%",
+      label: "Key press to page paint (p95)",
       unit: "ms",
       values: {
         domicile: { max: 6.5, median: 6.5, min: 5.9 },

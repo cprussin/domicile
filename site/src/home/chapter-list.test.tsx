@@ -7,6 +7,8 @@ test("lists the chapters in the homepage's order", () => {
   expect(CHAPTERS.map(({ slug }) => slug)).toEqual([
     "compositor",
     "lighter",
+    "agents",
+    "privacy",
     "build",
     "tricks",
     "try",
