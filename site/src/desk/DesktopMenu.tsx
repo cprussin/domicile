@@ -76,6 +76,7 @@ export const DesktopMenu = ({
         type="button"
       >
         {LABEL}
+        <span aria-hidden="true"> ▾</span>
       </button>
       {open === undefined
         ? undefined
@@ -137,7 +138,19 @@ export const DesktopMenu = ({
   );
 };
 
-const buttonStyles = css({ _hover: { textDecoration: "underline" } });
+// Seen at a glance among the bar's plain links.
+const buttonStyles = css({
+  _hover: {
+    backgroundColor: "color-mix(in oklab, {colors.accent} 85%, white)",
+  },
+  backgroundColor: "accent",
+  borderRadius: "full",
+  color: "background",
+  fontWeight: "semibold",
+  paddingBlock: 0.5,
+  paddingInline: 3,
+  transition: "background-color {durations.fast} {easings.out}",
+});
 const listStyles = css({
   backgroundColor: "card",
   borderRadius: "lg",

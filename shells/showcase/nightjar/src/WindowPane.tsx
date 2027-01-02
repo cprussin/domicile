@@ -62,6 +62,7 @@ export const WindowPane = ({
       data-inverted={inverted}
       data-over-fullscreen={overFullscreen}
       data-ringing={ringing || window.urgent}
+      data-seen={seen}
       data-window={window.id}
       onAnimationEnd={onRang}
       style={{

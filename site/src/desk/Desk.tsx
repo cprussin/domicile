@@ -16,6 +16,7 @@ import { fakeScreen } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
 import { ReleaseNotesLink, releaseNotesMenu } from "./ReleaseNotes";
 import { loadShowcase } from "./showcase";
+import { addSiteStyles } from "./showcase-styles";
 import { siteApps, siteLaunch, siteTerminal } from "./site-apps";
 import { siteBar } from "./site-bar";
 import { standInForWindows, TERMINAL } from "./stand-ins";
@@ -353,6 +354,7 @@ const shellFor = async (
     });
   } else {
     const { shellWith } = await loadShowcase(desktop);
+    addSiteStyles(desktop);
     return shellWith({
       barMenus: [
         desktopMenu(desktop, onLeave),
