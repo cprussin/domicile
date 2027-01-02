@@ -118,6 +118,9 @@ three newest releases. This is the same install as manganese's
 
 Log out, and pick **Domicile** in your login screen. It starts manganese.
 
+Electron apps, such as Slack, share the desktop's browser engine without setup
+([Stop the Chromepocalypse](use/INSTALL.md#stop-the-chromepocalypse)).
+
 To log in to your own shell, name it in `~/.config/domicile/domicile.json`
 ([The config file](SHELL-CONFIG.md#where-it-is)):
 
