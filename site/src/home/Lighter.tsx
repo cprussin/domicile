@@ -1,6 +1,7 @@
 import { css } from "../../styled-system/css";
 import { browserClaim, memoryClaim, memoryTrend } from "../benchmarks/claims";
 import { MeasureBars } from "../benchmarks/MeasureBars";
+import { MemoryTrendChart } from "../benchmarks/MemoryTrendChart";
 import { ProofTable } from "../benchmarks/ProofTable";
 import type { ChapterProps } from "./Chapter";
 import { Callout, Chapter } from "./Chapter";
@@ -39,21 +40,24 @@ export const Lighter = ({ night, heading }: ChapterProps) => {
           steps={["Page", "Domicile composites it", "Screen"]}
         />
       </div>
+      {light === undefined ? undefined : (
+        <Callout preliminary={night.preliminary}>{light}</Callout>
+      )}
+      {trend === undefined ? undefined : (
+        <>
+          <p className={mutedStyles}>{trend.summary}</p>
+          <MemoryTrendChart preliminary={night.preliminary} trend={trend} />
+        </>
+      )}
+      <MeasureBars
+        measure={night.measures.busyMemory}
+        preliminary={night.preliminary}
+      />
       {fast === undefined ? undefined : (
         <Callout preliminary={night.preliminary}>{fast}</Callout>
       )}
       <MeasureBars
         measure={night.measures.browserLaunch}
-        preliminary={night.preliminary}
-      />
-      {light === undefined ? undefined : (
-        <Callout preliminary={night.preliminary}>{light}</Callout>
-      )}
-      {trend === undefined ? undefined : (
-        <p className={mutedStyles}>{trend.steps}</p>
-      )}
-      <MeasureBars
-        measure={night.measures.busyMemory}
         preliminary={night.preliminary}
       />
       <div className={proofStyles} id="benchmarks">

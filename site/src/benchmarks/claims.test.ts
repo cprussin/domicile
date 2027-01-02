@@ -60,11 +60,18 @@ const memoryNight = (
 });
 
 test("says the memory saved grows with each app, from even with the browser open", () => {
-  expect(
-    memoryTrend(memoryNight([700, 480], [870, 862], [1258, 1330], [1670, 1840]))
-      ?.steps,
-  ).toBe(
-    "With nothing open, Hyprland is lighter. Open the browser and Domicile breaks even with Hyprland, the lightest other desktop we measured. Add Slack and it uses 5% less. Add VSCodium and it uses 9% less.",
+  const trend = memoryTrend(
+    memoryNight([700, 480], [870, 862], [1258, 1330], [1670, 1840]),
+  );
+  expect(trend?.rival).toBe("Hyprland");
+  expect(trend?.steps.map(({ label, percent }) => [label, percent])).toEqual([
+    ["Nothing open", 46],
+    ["Browser", 1],
+    ["Browser and Slack", -5],
+    ["Browser, Slack and VSCodium", -9],
+  ]);
+  expect(trend?.summary).toBe(
+    "With nothing open, Hyprland is lighter. Open a browser and it's about even. Every Electron app after that puts Domicile further ahead.",
   );
 });
 
