@@ -66,7 +66,7 @@ export const NIGHT: Night = {
       },
     },
     inputLag: {
-      label: "Key press to screen, slowest 5%",
+      label: "Key press to page paint (p95)",
       unit: "ms",
       values: {
         domicile: { max: 6.6, median: 6.2, min: 5.9 },

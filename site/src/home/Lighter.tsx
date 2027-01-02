@@ -3,6 +3,7 @@ import { browserClaim, memoryClaim, memoryTrend } from "../benchmarks/claims";
 import { MeasureBars } from "../benchmarks/MeasureBars";
 import { MemoryTrendChart } from "../benchmarks/MemoryTrendChart";
 import { ProofTable } from "../benchmarks/ProofTable";
+import { LinkButton } from "../page/LinkButton";
 import type { ChapterProps } from "./Chapter";
 import { Callout, Chapter } from "./Chapter";
 
@@ -71,10 +72,15 @@ export const Lighter = ({ night, heading }: ChapterProps) => {
             : undefined}
         </p>
         <ProofTable night={night} />
-        <p className={mutedStyles}>
-          Think we rigged it? <a href={METHOD}>Read how it&apos;s run</a>, then
-          run it yourself.
-        </p>
+        <div className={actionsStyles}>
+          <LinkButton href="/benchmarks" size="lg">
+            See the full results
+          </LinkButton>
+          <LinkButton href={METHOD} size="lg" variant="outline">
+            How we measure
+          </LinkButton>
+        </div>
+        <p className={mutedStyles}>Think we rigged it? Run it yourself.</p>
       </div>
     </Chapter>
   );
@@ -100,6 +106,7 @@ const Pipeline = ({
 );
 
 const mutedStyles = css({ color: "muted" });
+const actionsStyles = css({ display: "flex", flexWrap: "wrap", gap: 3 });
 const proofStyles = css({
   display: "grid",
   gap: 4,

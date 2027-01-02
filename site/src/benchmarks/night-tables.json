@@ -368,7 +368,7 @@
     },
     {
       "cols": ["rest", "web", "chat-and-web", "chat-web-and-editor"],
-      "note": "### Frame cadence: late animation frame callbacks of an animated page (per 10 s)\n\n| Desktop | rest | web | chat-and-web | chat-web-and-editor |\n| --- | --- | --- | --- | --- |\n| console | – | – | – | – |\n| domicile | – | – | 0 (0–0) | – |\n| gnome | – | – | 0 (0–1) ≈ | – |\n| hyprland | – | – | 0 (0–0) ≈ | – |\n| plasma | – | – | 1 (0–8) ≈ | – |\n| sway | – | – | 0 (0–0) ≈ | – |\n\nA callback 1.5 or more of the output's refresh periods after the last, so at least one refresh went by without one: a page held to every other refresh is late on every frame. On a GPU run QEMU's virgl replays every guest GL context's commands one after another on its main thread, and switches the host's GL context between them. Domicile draws everything from one engine GPU process; the other desktops have their compositor and each app's own GPU process (Chromium's, Slack's, VSCodium's), queued behind each other and paying switches bare metal doesn't, so these lean toward Domicile beyond what its design earns.",
+      "note": "",
       "rows": [
         ["domicile", "chat-and-web", 20.0, 20.0, 20.0, "", ""],
         ["gnome", "chat-and-web", 20.0, 20.0, 20.0, "", ""],

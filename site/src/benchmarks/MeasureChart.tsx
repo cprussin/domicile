@@ -18,7 +18,9 @@ export const MeasureChart = ({ table }: { table: Table }) => {
     <figure className={chartStyles}>
       <figcaption>
         <h3 className={titleStyles}>{table.title}</h3>
-        <p className={noteStyles}>{table.note}</p>
+        {table.note === "" ? undefined : (
+          <p className={noteStyles}>{table.note}</p>
+        )}
       </figcaption>
       <div className={panelsStyles}>
         {workloadsOf(table).map((workload) => (

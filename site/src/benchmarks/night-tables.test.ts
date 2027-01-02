@@ -16,6 +16,12 @@ test("reads every table of the night", () => {
   expect(NIGHT_TABLES.tables.every(({ rows }) => rows.length > 0)).toBe(true);
 });
 
+test("no note carries another table's Markdown", () => {
+  const notes = NIGHT_TABLES.tables.map(({ note }) => note);
+
+  expect(notes.filter((note) => /^#|\n|\|/.test(note))).toEqual([]);
+});
+
 test("refuses a row it can't read", () => {
   expect(() => rowOf(["kde", "rest", 1, 1, 1, "s", ""])).toThrow();
   expect(() => rowOf(["sway", "rest", "1", 1, 1, "s", ""])).toThrow();
