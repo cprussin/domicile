@@ -11,6 +11,7 @@ export const WindowBannerScene = ({ banner: { agent, width } }: Props) => (
     onAnswer={nothing}
     onGiveBack={nothing}
     onStop={nothing}
+    screens={{}}
     seats={[
       {
         asking: undefined,

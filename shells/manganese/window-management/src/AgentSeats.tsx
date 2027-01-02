@@ -11,6 +11,7 @@ import type { HoldableWindow } from "./holdable-windows";
 import { AGENT_POINTER, popupDepthOf } from "./placement";
 import type { Rect } from "./rect";
 import { TITLE_BAR } from "./rect";
+import type { ScreenBoxes } from "./screens/desk-place";
 import { useLeftAnyway } from "./useLeftAnyway";
 import { useLingering } from "./useLingering";
 import { placedAt } from "./window-styles";
@@ -25,6 +26,8 @@ type Props = {
   onGiveBack: (appId: string) => void;
   /** Ends seat `seatId`'s agent session, as the bar's Stop does. */
   onStop: (seatId: string) => void;
+  /** Each monitor's box. */
+  screens: ScreenBoxes;
   /** Every agent's seat. */
   seats: readonly Seat[];
   /** The windows on screen and at rest. */
@@ -40,7 +43,7 @@ type Props = {
  * - a violet one in its place on a window an agent asks the user for, which
  *   hands it over or says not now,
  * - and each agent's pointer, named, while over a window it uses; gray where
- *   it is paused.
+ *   it is paused. It stays on the monitor it points at.
  *
  * Each banner sits at its window's popups' depth, so it covers its window and
  * the windows stacked above stay above. The pointers go over everything, as
@@ -52,6 +55,7 @@ export const AgentSeats = ({
   onAnswer,
   onGiveBack,
   onStop,
+  screens,
   seats,
   windows,
 }: Props) => {
@@ -187,6 +191,12 @@ export const AgentSeats = ({
         if (pointer === undefined) {
           return undefined;
         }
+        const screen = Object.values(screens).find((box) =>
+          contains(box, pointer),
+        );
+        if (screen === undefined) {
+          return undefined;
+        }
         const over = (appIds: readonly string[]) =>
           appIds.some((appId) => {
             const window = byApp.get(appId);
@@ -194,7 +204,13 @@ export const AgentSeats = ({
           });
         const dim = over(paused);
         return dim || over(holds) ? (
-          <Pointer at={pointer} dim={dim} key={id} name={name} />
+          <Pointer
+            at={pointer}
+            dim={dim}
+            key={id}
+            name={name}
+            screen={screen}
+          />
         ) : undefined;
       })}
     </>
@@ -289,32 +305,52 @@ const Banner = ({
 /**
  * An agent's pointer: a violet arrow with its name, which takes no pointer;
  * gray over a window the user took from it, where it waits.
+ *
+ * Clipped to `screen`, the monitor it is on, whose far edges its name flips
+ * away from.
  */
 const Pointer = ({
   at,
   dim,
   name,
+  screen,
 }: {
   at: Spot;
   dim: boolean;
   name: string;
-}) => (
-  <div
-    className={pointerStyles}
-    data-agent-pointer
-    data-paused={dim ? "" : undefined}
-    style={{
-      insetBlockStart: `${String(at.y)}px`,
-      insetInlineStart: `${String(at.x)}px`,
-      zIndex: AGENT_POINTER,
-    }}
-  >
-    <svg aria-hidden className={arrowStyles} viewBox="0 0 24 24">
-      <path d="M4 2l14 10-6.5 1.2L15 21l-3 1.3-3.4-7.7L4 19z" />
-    </svg>
-    <span className={nameStyles}>{name}</span>
-  </div>
-);
+  screen: Rect;
+}) => {
+  const x = at.x - screen.x;
+  const y = at.y - screen.y;
+  return (
+    <div className={monitorStyles} style={placedAt(screen, AGENT_POINTER)}>
+      <div
+        className={pointerStyles}
+        data-agent-pointer
+        data-paused={dim ? "" : undefined}
+        style={{
+          insetBlockStart: `${String(y)}px`,
+          insetInlineStart: `${String(x)}px`,
+          ...roomPast(screen.width - x, screen.height - y),
+        }}
+      >
+        <svg aria-hidden className={arrowStyles} viewBox="0 0 24 24">
+          <path d="M4 2l14 10-6.5 1.2L15 21l-3 1.3-3.4-7.7L4 19z" />
+        </svg>
+        <span className={nameStyles}>{name}</span>
+      </div>
+    </div>
+  );
+};
+
+/** Custom properties for `nameStyles`: the monitor's room past the pointer. */
+const roomPast = (
+  across: number,
+  down: number,
+): Record<`--${string}`, string> => ({
+  "--room-across": `${String(across)}px`,
+  "--room-down": `${String(down)}px`,
+});
 
 // The window under its title bar, passing the pointer through but for the
 // banner.
@@ -402,10 +438,13 @@ const bannerTextStyles = flex({
   minInlineSize: 0,
 });
 
+const monitorStyles = css({ overflow: "clip", pointerEvents: "none" });
+
+// As wide as its arrow and name, however near the monitor's edge.
 const pointerStyles = hstack({
   alignItems: "flex-start",
   gap: 0.5,
-  pointerEvents: "none",
+  inlineSize: "max-content",
   position: "absolute",
 });
 
@@ -420,6 +459,11 @@ const arrowStyles = css({
   strokeWidth: "1.4",
 });
 
+// Below and after the arrow, or flipped to the arrow's other side on each axis
+// without room for it. `100%` in `translate` is the name's own size, so the
+// second part of each `clamp` is its room to spare, in the thousands: past the
+// first part with too little, and past the last with enough. A long name is cut
+// short, so a narrow monitor has room on one side.
 const nameStyles = css({
   "[data-paused] > &": { backgroundColor: "agentPointerPaused" },
   backgroundColor: "agent",
@@ -429,6 +473,11 @@ const nameStyles = css({
   fontWeight: "semibold",
   marginBlockStart: 3.5,
   marginInlineStart: -1,
+  maxInlineSize: 56,
+  overflow: "hidden",
   paddingInline: 1.5,
+  textOverflow: "ellipsis",
+  translate:
+    "clamp(-100% - {spacing.4}, (var(--room-across) - {spacing.4} - 100%) * 9999, 0px) clamp(-100% - {spacing.3.5}, (var(--room-down) - {spacing.3.5} - 100%) * 9999, 0px)",
   whiteSpace: "nowrap",
 });

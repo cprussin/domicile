@@ -1111,6 +1111,7 @@ export const Stage = memo(
                 onAnswer={lending.answer}
                 onGiveBack={domicile.seats.giveBack}
                 onStop={stopAgent}
+                screens={screenBoxes}
                 seats={seats ?? NO_SEATS}
                 windows={holdable}
               />
