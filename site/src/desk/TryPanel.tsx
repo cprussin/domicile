@@ -140,11 +140,7 @@ export const TryPanel = ({
 const BLEND = "linear-gradient(100deg, {colors.domicile}, {colors.manganese})";
 
 const buttonStyles = css({
-  _hover: {
-    boxShadow:
-      "0 0 18px color-mix(in oklab, {colors.domicile} 75%, transparent)",
-    filter: "brightness(1.1)",
-  },
+  _hover: { filter: "brightness(1.15)" },
   backgroundImage: BLEND,
   borderRadius: "full",
   boxShadow: "0 0 12px color-mix(in oklab, {colors.domicile} 45%, transparent)",
@@ -155,8 +151,7 @@ const buttonStyles = css({
   marginInlineStart: 2,
   paddingBlock: 0.5,
   paddingInline: 3.5,
-  transition:
-    "box-shadow {durations.fast} {easings.out}, filter {durations.fast} {easings.out}",
+  transition: "filter {durations.fast} {easings.out}",
   whiteSpace: "nowrap",
 });
 
