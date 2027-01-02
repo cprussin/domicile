@@ -113,9 +113,9 @@ Not measured yet:
 
 Worth knowing:
 
-- Electron apps bundle their own Chromium and run as ordinary Wayland apps,
-  unless the config lists them to run on the desktop's engine:
-  [Electron apps](use/ELECTRON-APPS.md).
+- Electron apps run on the desktop's engine, except the few that can't yet and
+  any the user turns off: those run as ordinary Wayland apps, on the Chromium
+  they bundle. [Electron apps](use/ELECTRON-APPS.md)
 - There is no built-in Xwayland. X11-only apps run through xwayland-satellite:
   [X11 apps](use/COMPATIBILITY.md#x11-apps).
 

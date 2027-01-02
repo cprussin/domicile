@@ -21,7 +21,7 @@ const QUESTIONS: readonly {
   },
   {
     answer:
-      "They can. List an app in the config and it runs on the desktop's engine, with its menus and dialogs drawn by your shell. Apps you don't list bring their own Chromium, as on any desktop.",
+      "Yes, by default, with their menus and dialogs drawn by your shell. You sign in to each app once more. A few can't run here yet and keep their own Chromium, as do apps from Flatpak and Snap, and you can switch any app back in Settings.",
     link: { href: "/docs/manganese/electron-apps", label: "Electron apps" },
     question: "Do Electron apps share the desktop's Chromium?",
   },
