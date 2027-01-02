@@ -11,7 +11,6 @@ test("lists the chapters in the homepage's order", () => {
     "privacy",
     "build",
     "tricks",
-    "try",
   ]);
 });
 

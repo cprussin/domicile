@@ -1,4 +1,4 @@
-// What the desk's launcher offers: the chapters, the terminal, and the
+// What the desk's launcher offers: the chapters, trying it, the terminal, and the
 // site's own pages. Each runs a pretend command the desk carries out.
 
 import type { InstalledApp } from "@domicile-desktop/sdk/system";
@@ -61,6 +61,7 @@ export const siteApps = (
       slug,
     ]),
   ),
+  app("try", "Try it", "On your own computer, tonight", [COMMAND, "try"]),
   app("terminal", "Terminal", "Try typing in it. Go on.", [
     COMMAND,
     "terminal",
@@ -73,6 +74,8 @@ export const siteApps = (
 type Do = {
   /** Shows chapter `index`'s workspace. */
   goTo: (index: number) => void;
+  /** Opens the command to try it with. */
+  tryIt: () => void;
   /** Opens a terminal. */
   terminal: () => void;
   /** Opens `url` in a tab of its own. */
@@ -86,7 +89,7 @@ type Do = {
 export const siteLaunch = (
   argv: readonly string[],
   chapters: readonly { slug: string }[],
-  { goTo, terminal, open }: Do,
+  { goTo, tryIt, terminal, open }: Do,
 ): boolean => {
   const [command, kind, what] = argv;
   if (command !== COMMAND) {
@@ -97,6 +100,9 @@ export const siteLaunch = (
       goTo(index);
     }
     return index !== -1;
+  } else if (kind === "try") {
+    tryIt();
+    return true;
   } else if (kind === "terminal") {
     terminal();
     return true;

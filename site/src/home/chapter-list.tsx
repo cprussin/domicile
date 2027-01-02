@@ -7,7 +7,6 @@ import { Compositor } from "./Compositor";
 import { Lighter } from "./Lighter";
 import { Privacy } from "./Privacy";
 import { Tricks } from "./Tricks";
-import { Try } from "./Try";
 
 type Where = "page" | "window";
 
@@ -47,11 +46,6 @@ export const CHAPTERS: readonly {
     render: (where) => <Tricks heading={headingIn(where)} />,
     slug: "tricks",
     title: "Tricks",
-  },
-  {
-    render: (where) => <Try heading={headingIn(where)} />,
-    slug: "try",
-    title: "Try it",
   },
 ];
 

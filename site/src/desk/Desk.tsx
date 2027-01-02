@@ -24,6 +24,7 @@ import { siteApps, siteLaunch, siteTerminal } from "./site-apps";
 import { siteBar } from "./site-bar";
 import { standInForWindows, TERMINAL } from "./stand-ins";
 import { Tour } from "./Tour";
+import { TryButton, TryPanel, tryMenu } from "./TryPanel";
 import { useTourKeys } from "./tour-keys";
 
 type Props = {
@@ -80,6 +81,19 @@ export const Desk = ({
     window.localStorage.setItem(TOURED, "");
     setTip(false);
   }, []);
+  // The panel to try it from, while it's open, and the button it's under.
+  const [trying, setTrying] = useState<{ from: HTMLElement | undefined }>();
+  const tryIt = useCallback(
+    (from?: HTMLElement) => {
+      setTrying((open) => (open === undefined ? { from } : undefined));
+      // The tip would stick out from under the panel.
+      tipDone();
+    },
+    [tipDone],
+  );
+  const tried = useCallback(() => {
+    setTrying(undefined);
+  }, []);
   const chapterShown = useCallback(
     (index: number) => {
       if (where.shown(index)) {
@@ -128,6 +142,7 @@ export const Desk = ({
         onFail,
         onLeave,
         onReady: up,
+        onTry: tryIt,
       });
     }
   }, [
@@ -139,6 +154,7 @@ export const Desk = ({
     up,
     booted,
     chapterShown,
+    tryIt,
   ]);
   useTourKeys(ready, (step) => {
     go(current + step);
@@ -165,6 +181,9 @@ export const Desk = ({
           tip={tip && desktop === "manganese"}
         />
       ) : undefined}
+      {trying === undefined ? undefined : (
+        <TryPanel from={trying.from} onClose={tried} />
+      )}
     </>
   );
 };
@@ -184,11 +203,14 @@ const boot = (
     onFail,
     onLeave,
     onReady,
+    onTry,
   }: Pick<Props, "onFail" | "onLeave" | "onReady"> & {
     /** How to drive the desk, once it's up. */
     onBooted: (driver: Driver) => void;
     /** Which chapter is on screen, each time it changes. */
     onChapter: (index: number) => void;
+    /** Opens the way to try it, or closes it, from a button if it has one. */
+    onTry: (from?: HTMLElement) => void;
   },
 ): (() => void) => {
   let pageOf = (_window: string): string | undefined => undefined;
@@ -247,13 +269,16 @@ const boot = (
             terminal: () => {
               fake.appear("foot", { title: "foot" });
             },
+            tryIt: () => {
+              onTry();
+            },
           });
           if (!known) {
             // biome-ignore lint/suspicious/noConsole: a pretend computer runs nothing else
             console.error("desk: nothing here runs", argv);
           }
         });
-        const mount = await shellFor(desktop, onLeave);
+        const mount = await shellFor(desktop, onLeave, onTry);
         // Strict mode's first run stops before the desktop loads.
         if (!stopped) {
           mount(mountedIn, fake.domicile);
@@ -383,13 +408,18 @@ const settled = async (element: HTMLElement): Promise<void> => {
 const shellFor = async (
   desktop: Desktop,
   onLeave: () => void,
+  onTry: (from?: HTMLElement) => void,
 ): Promise<Shell> => {
   if (desktop === "manganese") {
     const { DEFAULT_BAR, runManganese } = await import(
       "@domicile-desktop/manganese"
     );
     return runManganese({
-      bar: siteBar(DEFAULT_BAR, <SiteLinks key="site" onLeave={onLeave} />),
+      bar: siteBar(
+        DEFAULT_BAR,
+        <SiteLinks key="site" onLeave={onLeave} />,
+        <TryButton key="try" onPress={onTry} />,
+      ),
       // Sites and `!` tags open nothing in a web page: it offers what does.
       launcherHint: "Open a chapter, the terminal, Install, Docs or GitHub",
     });
@@ -398,6 +428,9 @@ const shellFor = async (
     addSiteStyles(desktop);
     return shellWith({
       barMenus: [
+        tryMenu(onTry, (url) => {
+          window.open(url, "_blank", "noopener");
+        }),
         desktopMenu(desktop, onLeave),
         releaseNotesMenu((path) => {
           window.location.assign(path);

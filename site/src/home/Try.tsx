@@ -1,7 +1,6 @@
 import { CodeBlock } from "../code/CodeBlock";
 import { Chapter } from "./Chapter";
-
-const TRY = "nix run github:cprussin/domicile/release#manganese";
+import { TRY } from "./try-command";
 
 /** The one command that runs the desktop in a window. */
 export const Try = ({ heading }: { heading?: "h1" | "h2" }) => (
