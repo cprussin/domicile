@@ -7,7 +7,9 @@ import { WEBVIEW_FOCUS_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-eleme
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
+
 import { COMMUNITY, CommunityIcon } from "../page/community";
+
 import { AGENT_PAGE, AGENT_PAGE_TITLE, agentDemo } from "./agent-demo";
 import { chapterWindow, watchChapters } from "./chapter-watch";
 import { chatMenu } from "./chat-menu";
