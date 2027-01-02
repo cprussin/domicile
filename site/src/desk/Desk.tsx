@@ -12,6 +12,7 @@ import { AGENT_PAGE, AGENT_PAGE_TITLE, agentDemo } from "./agent-demo";
 import { chapterWindow, watchChapters } from "./chapter-watch";
 import { chatMenu } from "./chat-menu";
 import { DesktopMenu, desktopMenu } from "./DesktopMenu";
+import { DesktopPicker, PICKER } from "./DesktopPicker";
 import type { Desktop } from "./desktops";
 import { fakeScreen, TOUR_ROOM } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
@@ -67,6 +68,11 @@ export const Desk = ({
   const [tip, setTip] = useState(false);
   // The panel to try it from, while it's open, and the button it's under.
   const [trying, setTrying] = useState<{ from: HTMLElement | undefined }>();
+  // The tour's last stop, after the chapters: the choice of desktop.
+  const [picking, setPicking] = useState(false);
+  const picked = useCallback(() => {
+    setPicking(false);
+  }, []);
   const booted = useCallback((driving: Driver) => {
     driver.current = driving;
   }, []);
@@ -111,6 +117,7 @@ export const Desk = ({
   );
   const go = useCallback(
     (index: number) => {
+      setPicking(index === chapters.length);
       if (
         driver.current !== undefined &&
         index >= 0 &&
@@ -157,10 +164,18 @@ export const Desk = ({
     chapterShown,
     tryIt,
   ]);
+  // Asked for the workspace it's on, Manganese goes back to the one before.
+  const tourTo = (index: number) => {
+    if (index === current) {
+      picked();
+    } else {
+      go(index);
+    }
+  };
   useTourKeys(
     ready,
     (step) => {
-      go(current + step);
+      tourTo((picking ? chapters.length : current) + step);
     },
     tryIt,
   );
@@ -178,13 +193,16 @@ export const Desk = ({
       />
       {ready ? (
         <Tour
-          chapters={chapters.map(({ title }) => title)}
-          current={current}
-          onGo={go}
+          chapters={[...chapters.map(({ title }) => title), PICKER]}
+          current={picking ? chapters.length : current}
+          onGo={tourTo}
           onTipDone={tipDone}
           // Only Manganese numbers its workspaces in the bar.
           tip={tip && desktop === "manganese"}
         />
+      ) : undefined}
+      {picking ? (
+        <DesktopPicker current={desktop} onClose={picked} />
       ) : undefined}
       {trying === undefined ? undefined : (
         <TryPanel from={trying.from} onClose={tried} />
