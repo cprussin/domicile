@@ -5,7 +5,8 @@
 # last row, has a drawer whose height jumps or that the panel falls behind, or shows a scrollbar while growing
 # to a height that fits. Also fails a dialog whose text is cut off or whose
 # contents run out of it as its height changes, and an address bar whose site is
-# cut off in a small window. DOMICILE_POPOVER_CHROMIUM names
+# cut off in a small window, and a window's banner whose buttons run out of it or
+# outsize its words. DOMICILE_POPOVER_CHROMIUM names
 # a Chromium in place of Playwright's own. See the package README.
 set -euo pipefail
 cd "$(dirname "$0")/.."

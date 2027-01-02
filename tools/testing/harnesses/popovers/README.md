@@ -3,7 +3,8 @@
 Opens each bar popover crowded with rows on a small screen, in headless
 Chromium through Playwright, and fails on any that runs off the screen. Also
 opens dialogs whose contents change height, and fails on any they run out of,
-and checks that small windows' address bars show their site.
+checks that small windows' address bars show their site, and that the banner on
+a window taken from an agent holds its buttons.
 
 - **The `Crowd` stories** draw a bar item with more rows than fit, on a
   1024x600 laptop screen at the top left of a desk that spans a 2560x1440
@@ -34,6 +35,9 @@ and checks that small windows' address bars show their site.
 - **The `Address bar` story** draws a browser window's address bar. The harness
   draws it at each width in `src/narrow-bars.ts` and fails it when the site is
   cut off, or a question the page asks has no button to open from.
+- **The `Window banner` story** draws the banner on a window the user took from
+  an agent. The harness draws each one in `src/banners.ts` and fails it when a
+  button runs out of the window or its text is larger than the banner's.
 - **`tests/test-a-stopped-harness-is-not-a-failure.sh`** stops a harness
   (`src/stopped-fixture.ts`) by SIGINT, SIGTERM and SIGHUP while a check waits
   on its page, and fails unless it dies of the signal, with its browser, rather

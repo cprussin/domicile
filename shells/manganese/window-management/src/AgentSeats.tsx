@@ -96,41 +96,41 @@ export const AgentSeats = ({
         return (
           window !== undefined && (
             <Banner
+              detail={`${item.name} is paused here until you give it back.`}
+              icon={
+                <span className={pausedIconStyles}>
+                  <PauseIcon aria-hidden weight="fill" />
+                </span>
+              }
               key={item.key}
               leaving={leaving}
               onLeft={() => {
                 banners.left(item.key);
               }}
+              title="You're using this window"
               tone="paused"
               window={window}
             >
-              <span className={pausedIconStyles}>
-                <PauseIcon aria-hidden weight="fill" />
-              </span>
-              <span className={bannerTextStyles}>
-                <strong>You're using this window</strong>
-                <span>{`${item.name} is paused here until you give it back.`}</span>
-              </span>
-              <span className={bannerButtonsStyles}>
-                <Button
-                  label={`Give back to ${item.name}`}
-                  onClick={() => {
-                    onGiveBack(item.appId);
-                  }}
-                  variant="warning"
-                >
-                  Give back
-                </Button>
-                <Button
-                  beforeIcon={<StopIcon aria-hidden weight="fill" />}
-                  onClick={() => {
-                    onStop(item.seat);
-                  }}
-                  variant="danger"
-                >
-                  {`Stop ${item.name}`}
-                </Button>
-              </span>
+              <Button
+                label={`Give back to ${item.name}`}
+                onClick={() => {
+                  onGiveBack(item.appId);
+                }}
+                size="sm"
+                variant="warning"
+              >
+                Give back
+              </Button>
+              <Button
+                beforeIcon={<StopIcon aria-hidden weight="fill" />}
+                onClick={() => {
+                  onStop(item.seat);
+                }}
+                size="sm"
+                variant="danger"
+              >
+                {`Stop ${item.name}`}
+              </Button>
             </Banner>
           )
         );
@@ -143,44 +143,42 @@ export const AgentSeats = ({
         return (
           window !== undefined && (
             <Banner
+              detail={`“${item.why}”`}
+              icon={
+                <RobotIcon
+                  aria-hidden
+                  className={bannerIconStyles}
+                  weight="bold"
+                />
+              }
               key={item.key}
               leaving={leaving}
               onLeft={() => {
                 asks.left(item.key);
               }}
+              title={
+                item.back
+                  ? `${item.name} asks for this window back`
+                  : `${item.name} wants to use this window`
+              }
               tone="asking"
               window={window}
             >
-              <RobotIcon
-                aria-hidden
-                className={bannerIconStyles}
-                weight="bold"
-              />
-              <span className={bannerTextStyles}>
-                <strong>
-                  {item.back
-                    ? `${item.name} asks for this window back`
-                    : `${item.name} wants to use this window`}
-                </strong>
-                <span>{`“${item.why}”`}</span>
-              </span>
-              <span className={bannerButtonsStyles}>
-                <Button
-                  label={
-                    item.back
-                      ? `Give back to ${item.name}`
-                      : `Hand over to ${item.name}`
-                  }
-                  onClick={answer(true)}
-                  size="sm"
-                  variant="solid"
-                >
-                  {item.back ? "Give back" : "Hand over"}
-                </Button>
-                <Button onClick={answer(false)} size="sm" variant="ghost">
-                  Not now
-                </Button>
-              </span>
+              <Button
+                label={
+                  item.back
+                    ? `Give back to ${item.name}`
+                    : `Hand over to ${item.name}`
+                }
+                onClick={answer(true)}
+                size="sm"
+                variant="solid"
+              >
+                {item.back ? "Give back" : "Hand over"}
+              </Button>
+              <Button onClick={answer(false)} size="sm" variant="ghost">
+                Not now
+              </Button>
             </Banner>
           )
         );
@@ -218,19 +216,25 @@ const contains = (rect: Rect, spot: Spot): boolean =>
 /**
  * Under the title bar of a window, sliding down from under it: a soft amber
  * band on a window the user took from an agent, which is the user's until
- * they give it back, or violet on one an agent asks for. `children` are its icon, words
- * and buttons.
+ * they give it back, or violet on one an agent asks for. `children` are its
+ * buttons, at `size="sm"` so their text is no larger than the banner's.
  */
 const Banner = ({
   children,
+  detail,
+  icon,
   leaving,
   onLeft,
+  title,
   tone,
   window,
 }: {
   children: ReactNode;
+  detail: string;
+  icon: ReactNode;
   leaving: boolean;
   onLeft: () => void;
+  title: string;
   tone: "asking" | "paused";
   window: HoldableWindow;
 }) => {
@@ -269,7 +273,14 @@ const Banner = ({
         }}
         role="status"
       >
-        {children}
+        <span className={bannerWordsStyles}>
+          {icon}
+          <span className={bannerTextStyles}>
+            <strong>{title}</strong>
+            <span>{detail}</span>
+          </span>
+        </span>
+        <span className={bannerButtonsStyles}>{children}</span>
       </div>
     </div>
   );
@@ -348,11 +359,23 @@ const bannerStyles = flex({
   wrap: "wrap",
 });
 
-// Its buttons, past its words.
+// Its icon beside its words, however narrow the window. The basis is the width
+// the words keep before the buttons wrap under them.
+const bannerWordsStyles = hstack({
+  flexBasis: "{spacing.68}",
+  flexGrow: 1,
+  gap: 4,
+  minInlineSize: 0,
+});
+
+// Its buttons, past its words. The last shrinks: one that names an agent with a
+// long name is cut short, so it neither squeezes the words nor leaves the window.
 const bannerButtonsStyles = hstack({
-  flexWrap: "wrap",
+  "& > :last-child": { maxInlineSize: 56, minInlineSize: 0 },
+  "& > :not(:last-child)": { flexShrink: 0 },
   gap: 2,
   marginInlineStart: "auto",
+  minInlineSize: 0,
   whiteSpace: "nowrap",
 });
 
@@ -373,10 +396,8 @@ const pausedIconStyles = css({
 const bannerIconStyles = css({ blockSize: 5, flexShrink: 0, inlineSize: 5 });
 
 const bannerTextStyles = flex({
-  "&:not([data-asking] > *) > span": { color: "muted" },
+  "&:not([data-asking] *) > span": { color: "muted" },
   direction: "column",
-  flexBasis: "14rem",
-  flexGrow: 1,
   lineHeight: "tight",
   minInlineSize: 0,
 });
