@@ -15,14 +15,16 @@ const recorder = () => {
       goTo: (index: number) => done.push(`chapter ${index.toString()}`),
       open: (url: string) => done.push(`open ${url}`),
       terminal: () => done.push("terminal"),
+      tryIt: () => done.push("try it"),
     },
   };
 };
 
-test("the launcher lists every chapter, then the terminal, install, docs and GitHub", () => {
+test("the launcher lists every chapter, then trying it, the terminal, install, docs and GitHub", () => {
   expect(siteApps(CHAPTERS).map(({ name }) => name)).toEqual([
     "What is this?",
     "Lighter",
+    "Try it",
     "Terminal",
     "Install Domicile",
     "Docs",
@@ -39,6 +41,7 @@ test("each one does what it says", () => {
   expect(done).toEqual([
     "chapter 0",
     "chapter 1",
+    "try it",
     "terminal",
     "open /docs/install",
     "open /docs",

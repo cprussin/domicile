@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
 
-import { stepFor, tellDesk, useTourKeys } from "./tour-keys";
+import { askDeskToTry, stepFor, tellDesk, useTourKeys } from "./tour-keys";
 
 const key = (init: KeyboardEventInit, target?: HTMLElement) => {
   const event = new KeyboardEvent("keydown", { bubbles: true, ...init });
@@ -37,10 +37,15 @@ test("an arrow typed into a box moves the caret, not the tour", () => {
 describe("useTourKeys", () => {
   const listen = (active: boolean) => {
     const steps: number[] = [];
+    const tries: true[] = [];
     const hook = renderHook(() => {
-      useTourKeys(active, (step) => steps.push(step));
+      useTourKeys(
+        active,
+        (step) => steps.push(step),
+        () => tries.push(true),
+      );
     });
-    return { hook, steps };
+    return { hook, steps, tries };
   };
   // A channel's messages arrive a turn later.
   const arrived = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -57,6 +62,18 @@ describe("useTourKeys", () => {
     await arrived();
 
     expect(steps).toEqual([1, -1]);
+    hook.unmount();
+  });
+
+  test("opens its way to try Domicile when a window's page asks, which learns there's a desk", async () => {
+    expect(askDeskToTry()).toBe(false);
+    const { hook, steps, tries } = listen(true);
+
+    expect(askDeskToTry()).toBe(true);
+    await arrived();
+
+    expect(tries).toEqual([true]);
+    expect(steps).toEqual([]);
     hook.unmount();
   });
 

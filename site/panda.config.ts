@@ -15,6 +15,10 @@ export default defineConfig(
     theme: {
       extend: {
         keyframes: {
+          // A panel dropping from the homepage desk's bar.
+          panelIn: {
+            "0%": { opacity: "0", transform: "translateY(-6px) scale(0.97)" },
+          },
           // The boot splash going when no script ever says to.
           splashGiveUp: {
             "100%": { opacity: "0", visibility: "hidden" },
