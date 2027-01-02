@@ -1,3 +1,6 @@
+import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/ssr/PencilSimple";
+import { RectangleIcon } from "@phosphor-icons/react/dist/ssr/Rectangle";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 
@@ -8,6 +11,12 @@ const TOOLS: readonly ToggleOption<string>[] = [
   { label: "Pen", value: "pen" },
   { label: "Arrow", value: "arrow" },
   { label: "Box", value: "box" },
+];
+
+const ICONS: readonly ToggleOption<string>[] = [
+  { icon: <PencilSimpleIcon />, label: "Pen", value: "pen" },
+  { icon: <ArrowUpRightIcon />, label: "Arrow", value: "arrow" },
+  { icon: <RectangleIcon />, label: "Box", value: "box" },
 ];
 
 const COLORS: readonly ToggleOption<string>[] = [
@@ -56,6 +65,10 @@ const meta = {
 export default meta;
 
 export const ToggleGroup: StoryObj<typeof Picking> = {};
+
+export const Icons: StoryObj<typeof Picking> = {
+  args: { options: ICONS },
+};
 
 export const Swatches: StoryObj<typeof Picking> = {
   args: { label: "Color", options: COLORS },

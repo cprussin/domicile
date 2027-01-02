@@ -3,6 +3,7 @@ import { usePicking } from "@domicile-desktop/manganese-portal-dialog/picking";
 import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Region } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
 import { RegionPicker } from "@domicile-desktop/manganese-portal-dialog/RegionPicker";
+import { SelectOnScreenButton } from "@domicile-desktop/manganese-portal-dialog/SelectOnScreenButton";
 import type { Choice } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import { SourcePicker } from "@domicile-desktop/manganese-portal-dialog/SourcePicker";
 import {
@@ -30,12 +31,12 @@ import {
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
 import { useEffect, useRef, useState } from "react";
 import { css } from "../styled-system/css";
 import { isCopy } from "./is-copy";
-import { MarkupEditor } from "./markup/MarkupEditor";
 import { MarkupLayer } from "./markup/MarkupLayer";
 import { MarkupTools } from "./markup/MarkupTools";
 import type { DrawMarkedUp } from "./markup/marked-up";
@@ -43,8 +44,8 @@ import { markedUp } from "./markup/marked-up";
 import { Tool } from "./markup/marks";
 import type { Pictured } from "./markup/pictured";
 import { pngSize } from "./markup/png-size";
-import type { Markup } from "./markup/useMarkup";
 import { useMarkup } from "./markup/useMarkup";
+import { useDrawnOnce } from "./useDrawnOnce";
 
 const log = logger("screenshots");
 
@@ -125,9 +126,10 @@ type Picked = Choice & { pick: Pick };
  * notification, is left out. Copy, or Ctrl+C, copies the pick to the
  * clipboard instead of saving it. Dismissing it cancels.
  *
- * Mark up shows the pick alone to draw on; an area selected on screen is
- * drawn on where it is. A pick with marks is saved as the dialog draws it,
- * also back to picking until another is picked.
+ * With a markup tool picked, a drag draws on the desk instead, there or under
+ * an area selected on screen. A window is then shown alone, as it is saved.
+ * The desk and each window keep their marks, and a pick with marks is saved as
+ * the dialog draws it.
  */
 export const ScreenshotDialog = ({
   answer,
@@ -196,19 +198,18 @@ export const ScreenshotDialog = ({
     typeof picked === "string" ? partOf(choice?.pick, part) : Pick.Area(picked);
   // Whether the area is being selected on screen, over the frozen desk.
   const { dialog, picker, setPicking } = usePicking(presence);
-  // The pick being marked up in the dialog, and the marks on it. A window
-  // that closes goes back to picking.
-  const [markedUpPick, setMarking] = useState<Pick | undefined>(undefined);
-  const marking = samePick(pick, markedUpPick) ? markedUpPick : undefined;
-  // The pick last marked up, whose marks stay until another is.
-  const [lastMarked, setLastMarked] = useState<Pick | undefined>(undefined);
-  const inDialog = useMarkup(Tool.Arrow, dialog.open && marking !== undefined);
-  // The marks on the frozen desk, drawn over areas selected on screen.
-  const onScreen = useMarkup(undefined, picker !== undefined);
-  // What the dialog's marks are on: the pick marked up, or, back to picking,
-  // the same pick still.
-  const drawnOn =
-    marking ?? (samePick(pick, lastMarked) ? lastMarked : undefined);
+  // The picture the pick is of, which the marks are on: the frozen desk, also
+  // for an area selected on screen, or a window's own frame.
+  const markup = useMarkup(
+    picker === undefined ? pictureOf(pick) : DESK_PICTURE,
+    presence.open,
+  );
+  const { marks } = markup.marking;
+  // Whether a window picked is shown alone, as it is saved, to draw on.
+  const alone =
+    pick !== undefined &&
+    pick.kind !== PickKind.Area &&
+    (markup.tool !== undefined || marks.length > 0);
   // The width a window picked shows at on the desk, in frame pixels, or
   // `undefined` off screen.
   const shownWidthOf = (on: Pick): number | undefined =>
@@ -225,30 +226,26 @@ export const ScreenshotDialog = ({
   const [failed, setFailed] = useState(false);
   // A marked-up shot is drawing; nothing else is taken meanwhile.
   const [drawing, setDrawing] = useState(false);
+  const drawWindow = useDrawnOnce(previewWindow);
   const preview = useWindowPreview(
-    drawnOn === undefined ? undefined : previewedOf(drawnOn),
-    previewWindow,
+    alone ? previewedOf(pick) : undefined,
+    drawWindow,
   );
-  const pictured =
-    drawnOn === undefined
-      ? undefined
-      : picturedOf(drawnOn, body, preview, shownWidthOf(drawnOn));
   // Saves `kept` of `pictured`, copying it when `copy` is set: as it is
   // without marks, else drawn with them.
   const take = (
     kept: PortalAnswer,
-    drawn: { markup: Markup; pictured: Pictured | undefined },
+    pictured: Pictured | undefined,
     copy: boolean,
   ) => {
-    const { marks } = drawn.markup.marking;
     if (drawing) {
       // The shot drawing answers.
-    } else if (marks.length === 0 || drawn.pictured === undefined) {
+    } else if (marks.length === 0 || pictured === undefined) {
       reply(kept);
     } else {
       setFailed(false);
       setDrawing(true);
-      drawMarkedUp(drawn.pictured.picture, drawn.pictured.crop, marks)
+      drawMarkedUp(pictured.picture, pictured.crop, marks)
         .then((png) => {
           reply(Answer.ScreenshotMarkedUp(png, copy));
         })
@@ -262,7 +259,11 @@ export const ScreenshotDialog = ({
   };
   const takePick = (copy: boolean) => {
     if (pick !== undefined) {
-      take(answerOf(pick, copy), { markup: inDialog, pictured }, copy);
+      take(
+        answerOf(pick, copy),
+        picturedOf(pick, body, preview, shownWidthOf(pick)),
+        copy,
+      );
     }
   };
   useEffect(() => {
@@ -286,11 +287,7 @@ export const ScreenshotDialog = ({
               label: "Copy",
               pick: (region) => {
                 const area = onFrameOf(body, region);
-                take(
-                  Answer.Screenshot(area, true),
-                  { markup: onScreen, pictured: onDesk(body, area) },
-                  true,
-                );
+                take(Answer.Screenshot(area, true), onDesk(body, area), true);
               },
               shortcut: isCopy,
             },
@@ -298,11 +295,7 @@ export const ScreenshotDialog = ({
               label: "Save",
               pick: (region) => {
                 const area = onFrameOf(body, region);
-                take(
-                  Answer.Screenshot(area, false),
-                  { markup: onScreen, pictured: onDesk(body, area) },
-                  false,
-                );
+                take(Answer.Screenshot(area, false), onDesk(body, area), false);
               },
             },
           ]}
@@ -316,18 +309,18 @@ export const ScreenshotDialog = ({
           markup={{
             layer: (region) => (
               <MarkupLayer
-                color={onScreen.color}
+                color={markup.color}
                 crop={frameBoxOf(body, region)}
                 density={densityOf(body)}
-                marks={onScreen.marking.marks}
-                onMark={onScreen.mark}
+                marks={marks}
+                onMark={markup.mark}
                 // The frozen desk is under it. Drawn again, its pixels would
                 // shift as the area is dragged.
                 picture={undefined}
-                tool={onScreen.tool}
+                tool={markup.tool}
               />
             ),
-            tools: <MarkupTools {...onScreen} />,
+            tools: <MarkupTools {...markup} />,
           }}
           {...picker}
           screen={screen}
@@ -337,60 +330,21 @@ export const ScreenshotDialog = ({
         closeButton={false}
         footer={
           <>
-            {marking === undefined ? (
-              <>
-                <Button
-                  onClick={() => {
-                    setPicking(true);
-                  }}
-                  variant="ghost"
-                >
-                  Select on screen
-                </Button>
-                <Button
-                  onClick={() => {
-                    reply(Answer.Canceled());
-                  }}
-                  variant="outline"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  disabled={pick === undefined}
-                  onClick={() => {
-                    if (marking === undefined && !samePick(pick, lastMarked)) {
-                      inDialog.clear();
-                    }
-                    setLastMarked(pick);
-                    setMarking(pick);
-                  }}
-                  variant="outline"
-                >
-                  Mark up
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  onClick={() => {
-                    setMarking(undefined);
-                  }}
-                  variant="ghost"
-                >
-                  Back to picking
-                </Button>
-                <Button
-                  onClick={() => {
-                    reply(Answer.Canceled());
-                  }}
-                  variant="outline"
-                >
-                  Cancel
-                </Button>
-              </>
-            )}
+            <span className={cancelStyles}>
+              <Button
+                onClick={() => {
+                  reply(Answer.Canceled());
+                }}
+                variant="ghost"
+              >
+                Cancel
+              </Button>
+            </span>
             <Button
+              afterIcon={<Kbd>Ctrl+C</Kbd>}
+              aria-keyshortcuts="Control+C"
               disabled={pick === undefined}
+              label="Copy"
               onClick={() => {
                 takePick(true);
               }}
@@ -416,7 +370,7 @@ export const ScreenshotDialog = ({
         {...dialog}
         screen={screen}
         size="xl"
-        title={marking === undefined ? "Take a screenshot" : "Mark up"}
+        title="Take a screenshot"
         // What to save could be on any screen.
         wide
       >
@@ -429,49 +383,79 @@ export const ScreenshotDialog = ({
             without marks.
           </PanelNote>
         )}
-        {marking === undefined ? (
-          <SourcePicker
-            caption={caption(
-              choice !== undefined && choice.area === undefined,
-              choice === undefined ? undefined : part,
-            )}
-            desk={body}
-            dragged={typeof picked === "string" ? undefined : picked}
-            draggedPart={part}
-            label="What to save"
-            multiple={false}
-            onDrag={(area) => {
-              setPicked(area);
+        <SourcePicker
+          below={
+            <SelectOnScreenButton
+              onClick={() => {
+                setPicking(true);
+              }}
+            />
+          }
+          caption={caption(
+            markup.tool,
+            choice !== undefined && choice.area === undefined,
+            choice === undefined ? undefined : part,
+          )}
+          desk={body}
+          dragged={typeof picked === "string" ? undefined : picked}
+          draggedPart={part}
+          drawing={{
+            layer: (size) => (
+              <MarkupLayer
+                color={markup.color}
+                crop={{ ...size, x: 0, y: 0 }}
+                density={
+                  alone
+                    ? windowDensity(body, size, shownWidthOf(pick))
+                    : densityOf(body)
+                }
+                marks={marks}
+                onMark={markup.mark}
+                picture={undefined}
+                tool={markup.tool}
+              />
+            ),
+            tools: <MarkupTools {...markup} />,
+          }}
+          label="What to save"
+          multiple={false}
+          onDrag={(area) => {
+            setPicked(area);
+            setPart(undefined);
+          }}
+          onDragPart={setPart}
+          onPick={([id]) => {
+            if (id === undefined) {
+              throw new Error("a screenshot pick of nothing");
+            } else {
+              setPicked(id);
               setPart(undefined);
-            }}
-            onDragPart={setPart}
-            onPick={([id]) => {
-              if (id === undefined) {
-                throw new Error("a screenshot pick of nothing");
-              } else {
-                setPicked(id);
-                setPart(undefined);
-              }
-            }}
-            picked={choice === undefined ? [] : [choice.id]}
-            previewWindow={previewWindow}
-            sections={[
-              { choices: [whole], label: undefined },
-              { choices: screens, label: "Screens" },
-              { choices: windows, label: "Windows" },
-            ]}
-          />
-        ) : (
-          <MarkupEditor
-            markup={inDialog}
-            pictured={pictured}
-            undrawn={preview?.isErr() === true}
-          />
-        )}
+            }
+          }}
+          picked={choice === undefined ? [] : [choice.id]}
+          previewWindow={drawWindow}
+          sections={[
+            { choices: [whole], label: undefined },
+            { choices: screens, label: "Screens" },
+            {
+              choices: alone
+                ? windows.map((window) =>
+                    window.id === picked
+                      ? { ...window, area: undefined }
+                      : window,
+                  )
+                : windows,
+              label: "Windows",
+            },
+          ]}
+        />
       </ModalDialog>
     </>
   );
 };
+
+// Apart from the buttons that take the screenshot.
+const cancelStyles = css({ marginInlineEnd: "auto" });
 
 const askerStyles = css({ color: "muted", fontSize: "sm", margin: 0 });
 
@@ -492,9 +476,20 @@ const partOf = (
   }
 };
 
-/** Under the desk, for a window `hidden` from it, with a `part` of it. */
-const caption = (hidden: boolean, part: ShotRect | undefined): string => {
-  if (part !== undefined) {
+/**
+ * Under the picture: what a drag does with `tool`, or without one, what is
+ * picked, a window `hidden` from the desk or a `part` of one.
+ */
+const caption = (
+  tool: Tool | undefined,
+  hidden: boolean,
+  part: ShotRect | undefined,
+): string => {
+  if (tool === Tool.Text) {
+    return "Click where the text goes.";
+  } else if (tool !== undefined) {
+    return "Drag over the picture to draw.";
+  } else if (part !== undefined) {
     return "A part of the window, as it last drew itself.";
   } else if (hidden) {
     return "Not on screen: saved as it last drew itself. Drag over it to pick a part.";
@@ -575,12 +570,7 @@ const picturedOf = (
           const size = pngSize(frame);
           return {
             crop: pick.part ?? { ...size, x: 0, y: 0 },
-            // The window's own frame pixels to its logical pixel, as it shows
-            // on the desk; the desk's off screen.
-            density:
-              shownWidth === undefined || shownWidth === 0
-                ? densityOf(desk)
-                : (size.width * densityOf(desk)) / shownWidth,
+            density: windowDensity(desk, size, shownWidth),
             picture: frame,
             size,
           };
@@ -600,6 +590,29 @@ const onDesk = (desk: FrozenDesk, area: ShotRect): Pictured => ({
 /** `desk`'s frame pixels to its logical pixel. */
 const densityOf = (desk: FrozenDesk): number => desk.width / desk.desk.size[0];
 
-/** Whether `a` and `b` keep the same thing, so marks on one fit the other. */
-const samePick = (a: Pick | undefined, b: Pick | undefined): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+/**
+ * The pixels of a window's own frame, of `size`, to its logical pixel, as it
+ * shows `shownWidth` wide on `desk`; `desk`'s off screen.
+ */
+const windowDensity = (
+  desk: FrozenDesk,
+  size: { width: number },
+  shownWidth: number | undefined,
+): number =>
+  shownWidth === undefined || shownWidth === 0
+    ? densityOf(desk)
+    : (size.width * densityOf(desk)) / shownWidth;
+
+const DESK_PICTURE = "desk";
+
+/** Names the picture `pick` is of, or the desk, shown with no pick. */
+const pictureOf = (pick: Pick | undefined): string => {
+  switch (pick?.kind) {
+    case undefined:
+    case PickKind.Area:
+      return DESK_PICTURE;
+    case PickKind.Window:
+    case PickKind.BrowserWindow:
+      return `${String(pick.kind)}:${pick.id}`;
+  }
+};

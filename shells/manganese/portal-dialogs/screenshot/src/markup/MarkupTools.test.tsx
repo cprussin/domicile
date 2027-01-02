@@ -2,14 +2,14 @@ import { describe, expect, it } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MarkupTools } from "./MarkupTools";
-import { Mark, Tool } from "./marks";
+import { Mark } from "./marks";
 import { useMarkup } from "./useMarkup";
 
 const BOX = Mark.Box([0, 0], [1, 1], "red", 4);
 
 /** The tools, and a button that draws a box as a drag would. */
 const Tools = () => {
-  const markup = useMarkup(Tool.Arrow, true);
+  const markup = useMarkup("desk", true);
   return (
     <>
       <MarkupTools {...markup} />
@@ -29,7 +29,7 @@ const Tools = () => {
 describe(MarkupTools, () => {
   it("picks a tool and a color", async () => {
     render(<Tools />);
-    expect(screen.getByRole("button", { name: "Arrow" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Select" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

@@ -1,5 +1,5 @@
 import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { Mark, Marking, Tool } from "./marks";
 import { marked, NO_MARKS, redone, undone } from "./marks";
@@ -17,13 +17,24 @@ export const COLORS = [
 export type Markup = ReturnType<typeof useMarkup>;
 
 /**
- * The tool and color picked and the marks drawn, starting with `initial` and
- * no marks. While `active`, Ctrl+Z undoes and Ctrl+Shift+Z redoes.
+ * The tool and color picked, no tool at first, and the marks drawn on
+ * `picture`, by its name: each picture keeps its own. While `active`, Ctrl+Z
+ * undoes and Ctrl+Shift+Z redoes.
  */
-export const useMarkup = (initial: Tool | undefined, active: boolean) => {
-  const [tool, setTool] = useState(initial);
+export const useMarkup = (picture: string, active: boolean) => {
+  const [tool, setTool] = useState<Tool | undefined>(undefined);
   const [color, setColor] = useState<string>(COLORS[0].swatch);
-  const [marking, setMarking] = useState<Marking>(NO_MARKS);
+  const [markings, setMarkings] = useState<ReadonlyMap<string, Marking>>(
+    new Map(),
+  );
+  const setMarking = useCallback(
+    (change: (before: Marking) => Marking) => {
+      setMarkings((before) =>
+        new Map(before).set(picture, change(before.get(picture) ?? NO_MARKS)),
+      );
+    },
+    [picture],
+  );
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (
@@ -42,17 +53,13 @@ export const useMarkup = (initial: Tool | undefined, active: boolean) => {
     return () => {
       document.removeEventListener("keydown", press);
     };
-  }, [active]);
+  }, [active, setMarking]);
   return {
-    /** Drops every mark, and what was undone. */
-    clear: () => {
-      setMarking(NO_MARKS);
-    },
     color,
     mark: (mark: Mark) => {
       setMarking((before) => marked(before, mark));
     },
-    marking,
+    marking: markings.get(picture) ?? NO_MARKS,
     redo: () => {
       setMarking(redone);
     },

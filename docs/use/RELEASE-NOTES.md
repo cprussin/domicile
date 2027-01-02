@@ -7,6 +7,10 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 _Unreleased_
 
+### Also new
+
+- The tools to draw on a screenshot are always above the picture, with no separate **Mark up** step. What you draw stays when you pick something else, and comes along to **Select on screen**. [Screenshots](SCREENSHOTS.md)
+
 ### Fixes
 
 - The area you select on screen for a screenshot holds still while you drag it. [Screenshots](SCREENSHOTS.md)
