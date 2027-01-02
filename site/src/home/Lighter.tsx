@@ -9,7 +9,7 @@ const METHOD =
   "https://github.com/cprussin/domicile/tree/main/tools/benchmarks#readme";
 
 /**
- * Why one engine beats a browser inside a compositor: each page drawn once.
+ * Why one engine beats a browser inside a compositor: each page composited once.
  * Then every number, losses included.
  */
 export const Lighter = ({ night, heading }: ChapterProps) => {
@@ -19,7 +19,7 @@ export const Lighter = ({ night, heading }: ChapterProps) => {
     <Chapter
       heading={heading}
       id="lighter"
-      lede="Everywhere else, a web page is drawn twice, and every Electron app brings its own Chromium. On Domicile the compositor is the browser engine, so a page is drawn once and your apps share the engine the desktop already runs."
+      lede="Everywhere else, a web page is composited twice, and every Electron app brings its own Chromium. On Domicile the compositor is the browser engine, so a page is composited once and your apps share the engine the desktop already runs."
       title="Lighter than what you think is light."
     >
       <div className={pairStyles}>
