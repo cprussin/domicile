@@ -8,6 +8,7 @@ import { Faq } from "../domicile/Faq";
 import { Quickstart } from "../domicile/Quickstart";
 import { CHAPTERS } from "../home/chapter-list";
 import { COMPARISON } from "../home/OneChromium";
+import { Try } from "../home/Try";
 import { Accent } from "../page/Accent";
 import { LinkColumns } from "../page/LinkColumns";
 import { repoFile } from "../page/repo";
@@ -35,7 +36,7 @@ const DomicilePage = () => (
       action={{ href: "#quickstart", label: "Quickstart" }}
       brand={<DomicileMark />}
       links={[
-        { href: "#try", label: "Benchmarks" },
+        { href: "#benchmarks", label: "Benchmarks" },
         { href: "/docs/how-it-works", label: "How it works" },
         { href: "#docs", label: "Docs" },
         { href: "/manganese", label: "Manganese" },
@@ -47,6 +48,7 @@ const DomicilePage = () => (
       {CHAPTERS.map(({ render, slug }) => (
         <Fragment key={slug}>{render("page")}</Fragment>
       ))}
+      <Try />
       <Quickstart />
       <Faq />
       <Section id="docs" title="Docs">

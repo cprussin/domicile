@@ -21,10 +21,10 @@ const TRICKS: readonly {
     title: "CSS on everything",
   },
   {
-    alt: "Claude opening a page in its own window and searching there with its own pointer while you type in yours",
-    body: "An agent gets a pointer and keyboard of its own and reads windows as text. It works beside you, not instead of you.",
-    media: "release-agents",
-    title: "Room for an agent",
+    alt: "A desktop laid out as an article: text wraps around a live terminal, with a web page as a figure and a film under a heading",
+    body: "Wrap text around a terminal. Blend a heading over a film. Windows go wherever a page can put them.",
+    media: "possible-blend",
+    title: "Windows anywhere",
   },
   {
     alt: "A browser extension's popup listing the websites on three workspaces, then switching to one",

@@ -37,7 +37,8 @@ export const Chapter = ({
 );
 
 const chapterStyles = css({
-  "& a": { color: "accent", textDecoration: "underline" },
+  // Links in the copy, not buttons that go somewhere.
+  "& :is(p, caption) a": { color: "accent", textDecoration: "underline" },
   display: "grid",
   gap: 8,
   marginInline: "auto",

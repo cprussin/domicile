@@ -7,12 +7,14 @@ import { WEBVIEW_FOCUS_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-eleme
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
-import { CommunityIcon } from "../page/community";
-import { REPO } from "../page/repo";
+import { COMMUNITY, CommunityIcon } from "../page/community";
+import { AGENT_PAGE, AGENT_PAGE_TITLE, agentDemo } from "./agent-demo";
 import { chapterWindow, watchChapters } from "./chapter-watch";
+import { chatMenu } from "./chat-menu";
 import { DesktopMenu, desktopMenu } from "./DesktopMenu";
+import { DesktopPicker, PICKER } from "./DesktopPicker";
 import type { Desktop } from "./desktops";
-import { fakeScreen } from "./fake-screen";
+import { fakeScreen, TOUR_ROOM } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
 import { ReleaseNotesLink, releaseNotesMenu } from "./ReleaseNotes";
 import { loadShowcase } from "./showcase";
@@ -20,6 +22,7 @@ import { siteApps, siteLaunch, siteTerminal } from "./site-apps";
 import { siteBar } from "./site-bar";
 import { standInForWindows, TERMINAL } from "./stand-ins";
 import { Tour } from "./Tour";
+import { TryButton, TryPanel, tryMenu } from "./TryPanel";
 import { useTourKeys } from "./tour-keys";
 
 type Props = {
@@ -63,18 +66,40 @@ export const Desk = ({
   const [current, setCurrent] = useState(0);
   const [where] = useState(heading);
   const [tip, setTip] = useState(false);
+  // The panel to try it from, while it's open, and the button it's under.
+  const [trying, setTrying] = useState<{ from: HTMLElement | undefined }>();
+  // The tour's last stop, after the chapters: the choice of desktop.
+  const [picking, setPicking] = useState(false);
+  const picked = useCallback(() => {
+    setPicking(false);
+  }, []);
   const booted = useCallback((driving: Driver) => {
     driver.current = driving;
   }, []);
   const up = useCallback(() => {
     isReady.current = true;
     setReady(true);
-    setTip(window.localStorage.getItem(TOURED) === null);
+    const askedToTry = window.location.hash === "#try";
+    if (askedToTry) {
+      setTrying({ from: undefined });
+    }
+    setTip(!askedToTry && window.localStorage.getItem(TOURED) === null);
     onReady();
   }, [onReady]);
   const tipDone = useCallback(() => {
     window.localStorage.setItem(TOURED, "");
     setTip(false);
+  }, []);
+  const tryIt = useCallback(
+    (from?: HTMLElement) => {
+      setTrying((open) => (open === undefined ? { from } : undefined));
+      // The tip would stick out from under the panel.
+      tipDone();
+    },
+    [tipDone],
+  );
+  const tried = useCallback(() => {
+    setTrying(undefined);
   }, []);
   const chapterShown = useCallback(
     (index: number) => {
@@ -92,6 +117,7 @@ export const Desk = ({
   );
   const go = useCallback(
     (index: number) => {
+      setPicking(index === chapters.length);
       if (
         driver.current !== undefined &&
         index >= 0 &&
@@ -124,6 +150,7 @@ export const Desk = ({
         onFail,
         onLeave,
         onReady: up,
+        onTry: tryIt,
       });
     }
   }, [
@@ -135,23 +162,51 @@ export const Desk = ({
     up,
     booted,
     chapterShown,
+    tryIt,
   ]);
-  useTourKeys(ready, (step) => {
-    go(current + step);
-  });
+  // Asked for the workspace it's on, Manganese goes back to the one before.
+  const tourTo = (index: number) => {
+    if (index === current) {
+      picked();
+    } else {
+      go(index);
+    }
+  };
+  useTourKeys(
+    ready,
+    (step) => {
+      tourTo((picking ? chapters.length : current) + step);
+    },
+    tryIt,
+  );
   return (
     <>
-      <div className={deskStyles} ref={root} />
+      <div
+        className={deskStyles}
+        ref={root}
+        // Manganese fits its windows to the screen it's told of, and its
+        // wallpaper runs on under the tour. The others fill what they're in.
+        style={{
+          insetBlockEnd:
+            desktop === "manganese" ? 0 : `${TOUR_ROOM.toString()}px`,
+        }}
+      />
       {ready ? (
         <Tour
-          chapters={chapters.map(({ title }) => title)}
-          current={current}
-          onGo={go}
+          chapters={[...chapters.map(({ title }) => title), PICKER]}
+          current={picking ? chapters.length : current}
+          onGo={tourTo}
           onTipDone={tipDone}
           // Only Manganese numbers its workspaces in the bar.
           tip={tip && desktop === "manganese"}
         />
       ) : undefined}
+      {picking ? (
+        <DesktopPicker current={desktop} onClose={picked} />
+      ) : undefined}
+      {trying === undefined ? undefined : (
+        <TryPanel from={trying.from} onClose={tried} />
+      )}
     </>
   );
 };
@@ -171,11 +226,14 @@ const boot = (
     onFail,
     onLeave,
     onReady,
+    onTry,
   }: Pick<Props, "onFail" | "onLeave" | "onReady"> & {
     /** How to drive the desk, once it's up. */
     onBooted: (driver: Driver) => void;
     /** Which chapter is on screen, each time it changes. */
     onChapter: (index: number) => void;
+    /** Opens the way to try it, or closes it, from a button if it has one. */
+    onTry: (from?: HTMLElement) => void;
   },
 ): (() => void) => {
   let pageOf = (_window: string): string | undefined => undefined;
@@ -185,10 +243,14 @@ const boot = (
   });
   let stopped = false;
   let resize: (() => void) | undefined;
+  let agent: ReturnType<typeof agentDemo> | undefined;
   const watching = watchChapters(
     mountedIn,
     chapters.map(({ slug }) => slug),
-    onChapter,
+    (index) => {
+      agent?.show(chapters[index]?.slug === AGENTS);
+      onChapter(index);
+    },
   );
   import("@domicile-desktop/sdk/fake-desktop")
     .then(async ({ FakeDesktop, fakeListening }) => {
@@ -230,13 +292,16 @@ const boot = (
             terminal: () => {
               fake.appear("foot", { title: "foot" });
             },
+            tryIt: () => {
+              onTry();
+            },
           });
           if (!known) {
             // biome-ignore lint/suspicious/noConsole: a pretend computer runs nothing else
             console.error("desk: nothing here runs", argv);
           }
         });
-        const mount = await shellFor(desktop, onLeave);
+        const mount = await shellFor(desktop, onLeave, onTry);
         // Strict mode's first run stops before the desktop loads.
         if (!stopped) {
           mount(mountedIn, fake.domicile);
@@ -246,6 +311,17 @@ const boot = (
           window.addEventListener("resize", resize);
           await openChapters(fake, chapters, underFirst, desktop);
           goTo(0);
+          if (desktop === "manganese") {
+            // Only Manganese shows an agent's pointer.
+            agent = agentDemo(fake, {
+              frame: () =>
+                mountedIn.querySelector<HTMLIFrameElement>(
+                  `iframe[data-asked$="${AGENT_PAGE}"]`,
+                ) ?? undefined,
+              still: window.matchMedia("(prefers-reduced-motion: reduce)")
+                .matches,
+            });
+          }
           await Promise.race([
             framesLoaded().then(() => settled(mountedIn)),
             // A page that never loads, or a motion that never ends, mustn't
@@ -273,6 +349,9 @@ const boot = (
     stop();
   };
 };
+
+/** The chapter an agent works beside. */
+const AGENTS = "agents";
 
 /** The longest the desk waits for its pages and motions, in milliseconds. */
 const READY_AT_MOST = 8000;
@@ -314,6 +393,17 @@ const openChapters = async (
         await later();
       }
     }
+    if (chapter.slug === AGENTS && desktop === "manganese") {
+      // The agent's window, beside the chapter's.
+      fake.openBrowser(`${window.location.origin}${AGENT_PAGE}`, {
+        title: AGENT_PAGE_TITLE,
+      });
+      await later();
+      fake.press("Meta+b");
+      await later();
+      fake.press("Meta+h");
+      await later();
+    }
   }
 };
 
@@ -341,13 +431,18 @@ const settled = async (element: HTMLElement): Promise<void> => {
 const shellFor = async (
   desktop: Desktop,
   onLeave: () => void,
+  onTry: (from?: HTMLElement) => void,
 ): Promise<Shell> => {
   if (desktop === "manganese") {
     const { DEFAULT_BAR, runManganese } = await import(
       "@domicile-desktop/manganese"
     );
     return runManganese({
-      bar: siteBar(DEFAULT_BAR, <SiteLinks key="site" onLeave={onLeave} />),
+      bar: siteBar(
+        DEFAULT_BAR,
+        <SiteLinks key="site" onLeave={onLeave} />,
+        <TryButton key="try" onPress={onTry} />,
+      ),
       // Sites and `!` tags open nothing in a web page: it offers what does.
       launcherHint: "Open a chapter, the terminal, Install, Docs or GitHub",
     });
@@ -355,9 +450,15 @@ const shellFor = async (
     const { shellWith } = await loadShowcase(desktop);
     return shellWith({
       barMenus: [
+        tryMenu(onTry, (url) => {
+          window.open(url, "_blank", "noopener");
+        }),
         desktopMenu(desktop, onLeave),
         releaseNotesMenu((path) => {
           window.location.assign(path);
+        }),
+        chatMenu((url) => {
+          window.open(url, "_blank", "noopener");
         }),
       ],
     });
@@ -370,9 +471,19 @@ const SiteLinks = ({ onLeave }: { onLeave: () => void }) => (
     <a className={plainLinkStyles} href="/docs">
       Docs
     </a>
-    <a aria-label="GitHub" href={REPO} title="GitHub">
-      <CommunityIcon icon="github" />
-    </a>
+    {COMMUNITY.map(({ href, icon, label }) => (
+      <a
+        aria-label={label}
+        href={href}
+        key={icon}
+        rel="noopener"
+        // The desk takes a while to boot again.
+        target="_blank"
+        title={label}
+      >
+        <CommunityIcon icon={icon} />
+      </a>
+    ))}
     <ReleaseNotesLink />
     <DesktopMenu current="manganese" onLeave={onLeave} />
   </span>
@@ -384,12 +495,18 @@ const deskStyles = css({
   position: "fixed",
   zIndex: 50,
 });
+/** A narrow screen, where the agent's item needs the room. */
+const NARROW = "@media (max-width: 1100px)";
 const linksStyles = css({
   "& a, & button": { cursor: "pointer" },
+  [NARROW]: { gap: 2 },
   alignItems: "center",
   display: "flex",
   fontSize: "sm",
   gap: 4,
   paddingInline: 2,
 });
-const plainLinkStyles = css({ _hover: { textDecoration: "underline" } });
+const plainLinkStyles = css({
+  _hover: { textDecoration: "underline" },
+  [NARROW]: { display: "none" },
+});
