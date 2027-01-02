@@ -13,8 +13,10 @@ const withDomicile = (
   median: number,
 ): Night => {
   const was: Measure = NIGHT.measures[measure];
+  // How the saving grows is `memoryTrend`'s to test.
+  const { memoryOnTheWay: _, ...night } = NIGHT;
   return {
-    ...NIGHT,
+    ...night,
     measures: {
       ...NIGHT.measures,
       [measure]: {
@@ -58,6 +60,14 @@ describe("Compositor", () => {
 });
 
 describe("Lighter", () => {
+  test("backs its claims with every number, where the Benchmarks links land", () => {
+    const { container } = render(<Lighter night={NIGHT} />);
+
+    expect(
+      container.querySelector("#benchmarks")?.querySelector("table"),
+    ).toHaveTextContent(NIGHT.measures.restMemory.label);
+  });
+
   test("claims how much faster a browser opens when the night shows it", () => {
     render(<Lighter night={withDomicile("browserLaunch", 1)} />);
 

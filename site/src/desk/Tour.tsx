@@ -83,12 +83,12 @@ const pillStyles = css({
   backgroundColor: "card",
   borderRadius: "full",
   borderWidth: "1px",
-  bottom: 5,
+  bottom: 1.5,
   boxShadow: "lg",
   display: "flex",
   gap: 3,
   insetInlineStart: "50%",
-  paddingBlock: 2,
+  paddingBlock: 0.5,
   paddingInlineEnd: 3,
   paddingInlineStart: 5,
   position: "fixed",
@@ -110,7 +110,7 @@ const buttonStyles = {
   borderRadius: "full",
   cursor: "pointer",
   fontWeight: "semibold",
-  minBlockSize: 10,
+  minBlockSize: 8,
   paddingInline: 4,
 } as const;
 const backStyles = css(buttonStyles, {
