@@ -79,7 +79,11 @@ const OnDomicile = () => (
   </figure>
 );
 
+/** A desk window on a laptop's screen: the whole comparison still fits. */
+const SHORT = "@media (max-height: 280px)";
+
 const windowStyles = css({
+  [SHORT]: { paddingBlock: 3 },
   display: "grid",
   minBlockSize: "100dvh",
   paddingBlock: 5,
@@ -98,6 +102,7 @@ const pairStyles = css({
 });
 
 const sideStyles = css({
+  [SHORT]: { gap: 1.5 },
   alignContent: "start",
   display: "grid",
   gap: 2,
@@ -105,6 +110,7 @@ const sideStyles = css({
 });
 
 const captionStyles = css({
+  [SHORT]: { fontSize: "lg", marginBlockEnd: 0 },
   alignItems: "center",
   display: "flex",
   fontSize: { base: "lg", md: "xl" },
@@ -117,6 +123,7 @@ const captionStyles = css({
 const countStyles = css({
   "&[data-side=domicile]": { color: "accent" },
   "&[data-side=elsewhere]": { color: "danger" },
+  [SHORT]: { fontSize: "4xl" },
   fontFamily: "display",
   fontSize: { base: "6xl", md: "7xl" },
   fontWeight: "bold",
@@ -124,6 +131,7 @@ const countStyles = css({
 });
 
 const stackStyles = css({
+  [SHORT]: { gap: 1.5 },
   display: "grid",
   gap: 2,
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
@@ -131,7 +139,7 @@ const stackStyles = css({
   padding: 0,
 });
 
-const appStyles = css({ display: "grid", gap: 2 });
+const appStyles = css({ [SHORT]: { gap: 1.5 }, display: "grid", gap: 2 });
 
 const blockStyles = css({
   "&[data-side=elsewhere]": {
@@ -139,6 +147,7 @@ const blockStyles = css({
     color: "background",
     fontWeight: "bold",
   },
+  [SHORT]: { paddingBlock: 2 },
   backgroundColor: "fill",
   borderRadius: "md",
   fontWeight: "semibold",
@@ -149,6 +158,7 @@ const blockStyles = css({
 
 const engineStyles = css({
   "& strong": { fontSize: "2xl", lineHeight: "tight" },
+  [SHORT]: { minBlockSize: "5.375rem" },
   alignContent: "center",
   backgroundColor: "accent",
   borderRadius: "md",
