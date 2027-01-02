@@ -75,6 +75,9 @@ export const Compositor = ({ where }: Props) => (
   </section>
 );
 
+/** A desk window on a laptop's screen: the whole hook still fits. */
+const SHORT = "@media (max-height: 260px)";
+
 const openingStyles = css({
   display: "grid",
   gap: 8,
@@ -87,7 +90,11 @@ const openingStyles = css({
 
 const hookStyles = css({
   // A desk window opens on the hook alone.
-  "&[data-where=window]": { minBlockSize: "100dvh", paddingBlock: 6 },
+  "&[data-where=window]": {
+    [SHORT]: { paddingBlock: 3 },
+    minBlockSize: "100dvh",
+    paddingBlock: 6,
+  },
   alignContent: "center",
   alignItems: "center",
   columnGap: 14,
@@ -113,7 +120,7 @@ const titleStyles = css({
   textWrap: "balance",
 });
 
-const pitchStyles = css({ display: "grid", gap: 5 });
+const pitchStyles = css({ [SHORT]: { gap: 3 }, display: "grid", gap: 5 });
 
 const ledeStyles = css({
   "& strong": { color: "foreground" },

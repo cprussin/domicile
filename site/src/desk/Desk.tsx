@@ -12,7 +12,7 @@ import { chapterWindow, watchChapters } from "./chapter-watch";
 import { chatMenu } from "./chat-menu";
 import { DesktopMenu, desktopMenu } from "./DesktopMenu";
 import type { Desktop } from "./desktops";
-import { fakeScreen } from "./fake-screen";
+import { fakeScreen, TOUR_ROOM } from "./fake-screen";
 import { heading, LANDS_WITHIN } from "./heading";
 import { ReleaseNotesLink, releaseNotesMenu } from "./ReleaseNotes";
 import { loadShowcase } from "./showcase";
@@ -142,7 +142,16 @@ export const Desk = ({
   });
   return (
     <>
-      <div className={deskStyles} ref={root} />
+      <div
+        className={deskStyles}
+        ref={root}
+        // Manganese fits its windows to the screen it's told of, and its
+        // wallpaper runs on under the tour. The others fill what they're in.
+        style={{
+          insetBlockEnd:
+            desktop === "manganese" ? 0 : `${TOUR_ROOM.toString()}px`,
+        }}
+      />
       {ready ? (
         <Tour
           chapters={chapters.map(({ title }) => title)}
