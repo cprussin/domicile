@@ -93,7 +93,8 @@ set --
 "##;
 
 /// The largest file read as a compiled wrapper, which is tens of kilobytes.
-const COMPILED_WRAPPER_MAX: u64 = 4 << 20;
+/// Most programs are more, and every installed one is looked at.
+const COMPILED_WRAPPER_MAX: u64 = 512 << 10;
 
 /// The `makeCWrapper` command a compiled wrapper at `program` keeps, or
 /// `None` when it's no compiled wrapper.

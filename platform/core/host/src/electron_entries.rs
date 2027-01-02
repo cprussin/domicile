@@ -63,6 +63,17 @@ pub fn on_the_engine(entry: &str, id: &str) -> String {
 /// The marked line of a script [`shim`] writes.
 const SHIM_MARK: &str = "# X-Domicile-Electron=true";
 
+/// Whether the file at `path` is a script [`write_electron_entries`] wrote,
+/// not an app's own program.
+pub fn is_desk_script(path: &Path) -> bool {
+    is_marked(path, SHIM_MARK)
+}
+
+/// Whether the file at `path` is text with the line `mark`.
+fn is_marked(path: &Path, mark: &str) -> bool {
+    fs::read_to_string(path).is_ok_and(|text| text.lines().any(|line| line == mark))
+}
+
 /// `word` quoted for `sh`.
 fn quoted(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
@@ -95,9 +106,7 @@ fn located(program: &str, path: &[PathBuf]) -> Option<PathBuf> {
 fn remove_unkept(dir: &Path, mark: &str, kept: &[String]) -> io::Result<()> {
     for listed in fs::read_dir(dir)? {
         let path = listed?.path();
-        let ours = fs::read_to_string(&path)
-            .map(|text| text.lines().any(|line| line == mark))
-            .unwrap_or(false);
+        let ours = is_marked(&path, mark);
         let is_kept = path
             .file_name()
             .is_some_and(|name| kept.iter().any(|each| name == each.as_str()));

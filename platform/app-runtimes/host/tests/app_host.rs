@@ -12,6 +12,7 @@ use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
 use domicile_control::desk_keys::{AppKey, DeskKeys, ShellKey};
+use domicile_control::electron_apps::InstalledElectronApp;
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
@@ -671,6 +672,19 @@ fn an_extension_is_uninstalled_on_the_desktop() {
 }
 
 #[test]
+fn the_electron_apps_are_the_desktop_s() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 15, "type": "electron_apps"})),
+        json!({
+            "id": 15,
+            "type": "electron_apps",
+            "apps": [{"ids": ["slack.desktop"], "name": "Slack", "can_run": true}]
+        })
+    );
+}
+
+#[test]
 fn the_config_s_extensions_are_the_desktop_s() {
     let host = a_host(FILES.clone());
     assert_eq!(
@@ -1285,6 +1299,13 @@ impl Fake {
                             Response::LoadedUnpacked { id: ID.to_string() }
                         }
                         Request::UninstallExtension { .. } => Response::Uninstalled,
+                        Request::ElectronApps => Response::ElectronApps {
+                            apps: vec![InstalledElectronApp {
+                                ids: vec!["slack.desktop".to_string()],
+                                name: "Slack".to_string(),
+                                can_run: true,
+                            }],
+                        },
                         Request::ConfigExtensions => Response::ConfigExtensions {
                             ids: vec![ID.to_string()],
                         },

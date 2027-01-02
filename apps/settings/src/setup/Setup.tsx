@@ -10,8 +10,13 @@ import { css } from "../../styled-system/css";
 import { flex, hstack, vstack } from "../../styled-system/patterns";
 import { valueAt } from "../config-document";
 import type { ConfigEditor } from "../config-editor";
+import { isSharing } from "../electron-apps";
 import { fillScreen, fillsScreen } from "../fullscreen";
-import type { HistorySource, SettingsHost } from "../host";
+import type {
+  HistorySource,
+  InstalledElectronApp,
+  SettingsHost,
+} from "../host";
 import { HistoryStep } from "./HistoryStep";
 import { House } from "./House";
 import { KeyboardStep } from "./KeyboardStep";
@@ -64,7 +69,7 @@ const ASKING: Readonly<Record<Step, { title: string; about: string }>> = {
 
 /** The welcome, then each question, then the tour on a shell that has one. */
 export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
-  const { sources, tour } = useOffers(host);
+  const { apps, sources, tour } = useOffers(host);
   // 0 is the welcome.
   const [at, setAt] = useState(0);
   const heading = useHeadingFocus(at);
@@ -78,6 +83,12 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
   const writes = editor !== undefined && !editor.temporary;
   const steps = writes ? stepsFor(editor, sources) : [];
   const step = steps[at - 1];
+  const sharing =
+    editor === undefined
+      ? []
+      : apps
+          .filter((app) => isSharing(app, editor.settings.electron))
+          .map(({ name }) => name);
 
   const finish = (after: () => Promise<void>) => {
     host
@@ -128,6 +139,9 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
             Welcome home
           </h1>
           <p className={aboutStyles}>{welcome(steps.length, writes, tour)}</p>
+          {sharing.length > 0 && (
+            <p className={noteStyles}>{signInAgain(sharing)}</p>
+          )}
           <div className={buttonsStyles}>
             {steps.length > 0 ? (
               <Button
@@ -247,6 +261,23 @@ const welcome = (questions: number, writes: boolean, tour: boolean): string => {
   }
 };
 
+/** The most apps the welcome names. */
+const MOST_NAMED = 3;
+
+/** Why the apps called `names` ask for a sign-in someone already did. */
+const signInAgain = (names: readonly string[]): string => {
+  const named =
+    names.length > MOST_NAMED
+      ? [
+          ...names.slice(0, MOST_NAMED - 1),
+          `${names.length - MOST_NAMED + 1} more apps`,
+        ]
+      : names;
+  return `${LIST.format(named)} will share the desktop's browser, so you'll need to sign in again the first time.`;
+};
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
 /** The questions with something to answer here. */
 const stepsFor = (
   { settings }: ConfigEditor,
@@ -278,7 +309,12 @@ const lockingAfter = (
 /** What this computer and its shell offer, looked for once. */
 const useOffers = (
   host: SettingsHost,
-): { sources: readonly HistorySource[]; tour: boolean } => {
+): {
+  apps: readonly InstalledElectronApp[];
+  sources: readonly HistorySource[];
+  tour: boolean;
+} => {
+  const [apps, setApps] = useState<readonly InstalledElectronApp[]>([]);
   const [sources, setSources] = useState<readonly HistorySource[]>([]);
   const [tour, setTour] = useState(false);
   useEffect(() => {
@@ -291,6 +327,16 @@ const useOffers = (
       },
       (error: unknown) => {
         log.warn("could not look for other browsers' history", error);
+      },
+    );
+    host.electronApps().then(
+      (found) => {
+        if (current) {
+          setApps(found);
+        }
+      },
+      (error: unknown) => {
+        log.warn("could not look for Electron apps", error);
       },
     );
     host.tourOffered().then(
@@ -307,7 +353,7 @@ const useOffers = (
       current = false;
     };
   }, [host]);
-  return { sources, tour };
+  return { apps, sources, tour };
 };
 
 /**
@@ -401,6 +447,13 @@ const titleStyles = css(headingRaw, { fontSize: "4xl" });
 const aboutStyles = css({
   color: "muted",
   fontSize: "lg",
+  margin: 0,
+  maxInlineSize: 140,
+});
+
+const noteStyles = css({
+  color: "muted",
+  fontSize: "sm",
   margin: 0,
   maxInlineSize: 140,
 });

@@ -142,6 +142,9 @@ pub struct System {
     /// The pages that hear a client's window requests.
     window_requests: WindowRequests,
     bells: Bells,
+    /// Called before the applications are listed, off the connection's
+    /// thread.
+    before_listing_apps: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The keymaps, and the pages that hear them change.
     keymaps: Keymaps,
     /// Switches the keymap; `None` on a system that switches none.
@@ -689,6 +692,7 @@ impl System {
             set_window_states: None,
             window_requests: WindowRequests::default(),
             bells: Bells::default(),
+            before_listing_apps: None,
             add_virtual_monitor: None,
             agents: None,
             keymaps: Keymaps::default(),
@@ -806,6 +810,13 @@ impl System {
     /// This system, telling a page that listens each bell `bells` hears.
     pub fn sharing_bells(mut self, bells: Bells) -> System {
         self.bells = bells;
+        self
+    }
+
+    /// This system, calling `ready` before it lists the applications, to
+    /// write the entries of what was installed since.
+    pub fn before_listing_apps(mut self, ready: impl Fn() + Send + Sync + 'static) -> System {
+        self.before_listing_apps = Some(Arc::new(ready));
         self
     }
 
@@ -977,7 +988,13 @@ impl System {
             }),
             SystemRequest::Apps => {
                 let places = self.places();
-                self.on_a_thread(id, move |_| Ok::<_, io::Error>(desk_apps::apps(&places)))
+                let ready = self.before_listing_apps.clone();
+                self.on_a_thread(id, move |_| {
+                    if let Some(ready) = ready {
+                        ready();
+                    }
+                    Ok::<_, io::Error>(desk_apps::apps(&places))
+                })
             }
             SystemRequest::Openers { path } => {
                 let places = self.places();

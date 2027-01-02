@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use domicile_launch::config_notice::{ConfigNotice, ConfigNoticeUp};
-use domicile_launch::notification::{connected, notify, ANSWER_WITHIN};
+use domicile_launch::notification::{connected, notify, notify_with_button, ANSWER_WITHIN};
 use zbus::OwnedVariant;
 
 /// One `Notify` call the fake server received.
@@ -15,6 +15,8 @@ struct Heard {
     summary: String,
     body: String,
     urgency: Option<u8>,
+    /// Each button's key, then its label.
+    actions: Vec<String>,
 }
 
 struct Server {
@@ -32,7 +34,7 @@ impl Server {
         app_icon: String,
         summary: String,
         body: String,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: HashMap<String, OwnedVariant>,
         _expire_timeout: i32,
     ) -> u32 {
@@ -46,6 +48,7 @@ impl Server {
             summary,
             body,
             urgency,
+            actions,
         });
         u32::try_from(told.len()).unwrap()
     }
@@ -109,6 +112,7 @@ fn says_what_failed_as_domicile() {
             summary: "domicile.ts did not reload".into(),
             body: "SyntaxError: Unexpected token".into(),
             urgency: Some(2),
+            actions: Vec::new(),
         }]
     );
 }
@@ -173,4 +177,52 @@ fn a_config_notice_the_last_compositor_showed_is_left_alone() {
     up.forget();
     up.fixed(|| Ok(client.clone())).unwrap();
     assert!(closed.lock().unwrap().is_empty());
+}
+
+/// Shows a notification with a button, and has the server answer it with
+/// `signal`, its name and what follows the id. Returns whether it was pressed.
+fn answered_with<T>(signal: &str, after_the_id: T) -> bool
+where
+    T: zbus::export::serde::Serialize + zbus::zvariant::Type,
+{
+    let (server, client, heard) = paired();
+    let asked = std::thread::spawn(move || {
+        notify_with_button(
+            &client,
+            "",
+            "Slack couldn't open",
+            "",
+            "Use its own browser",
+        )
+        .unwrap()
+    });
+    while heard.lock().unwrap().is_empty() {
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        heard.lock().unwrap()[0].actions[1..],
+        ["Use its own browser"]
+    );
+    // Another notification's is not ours.
+    for id in [7_u32, 1] {
+        zbus::block_on(server.emit_signal(
+            None::<&str>,
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            signal,
+            &(id, &after_the_id),
+        ))
+        .unwrap();
+    }
+    asked.join().unwrap()
+}
+
+#[test]
+fn a_press_of_the_button_is_heard() {
+    assert!(answered_with("ActionInvoked", "button"));
+}
+
+#[test]
+fn a_notification_dismissed_is_no_press() {
+    assert!(!answered_with("NotificationClosed", 2_u32));
 }

@@ -148,6 +148,11 @@ export const SETTINGS: readonly Setting[] = [
     title: "Launcher search leaves out",
     words: "files hidden omit",
   },
+  {
+    page: PageId.Apps,
+    title: "Share the desktop's browser",
+    words: "electron chromium memory engine",
+  },
   { page: PageId.Apps, title: "Use the camera", words: "lockdown permission" },
   {
     page: PageId.Apps,

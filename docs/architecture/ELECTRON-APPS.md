@@ -63,7 +63,23 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   `USER` and `SHELL` the session leaves unset are given from the user's
   passwd entry, as a login would: VS Code's login-shell probe needs them
   ([`login_variables.rs`](../../platform/core/launch/src/login_variables.rs)).
-- **`electron.apps`** in the desk config lists desktop entry ids. The
+- **Every installed Electron app** runs there, but for those `CANT_RUN` names
+  by their `package.json`'s `name`
+  ([`installed_electron_apps.rs`](../../platform/core/launch/src/installed_electron_apps.rs)).
+  The desk config's `electron.except` takes out desktop entry ids, and
+  `electron.apps` adds ids that aren't found or aren't known to run. An entry
+  is an Electron app's when its program leads to `app.asar`, or to an app's
+  directory through a wrapper that names an `electron` program, as nixpkgs'
+  do. An `Exec` of `env`, `flatpak` or `snap` is never followed. The search
+  runs at start, when the config changes, and when something lists the
+  installed apps, so an app installed since is taken up as the launcher opens.
+- **An app that doesn't open** posts a notification with **Use its own
+  browser**, which adds the app to `electron.except` and starts it on its own
+  Electron ([`own_electron.rs`](../../platform/core/launch/src/own_electron.rs)).
+  It is written into the config where Settings could write it, else it is a
+  temporary change. A start from a terminal says why there, with no
+  notification.
+- **The entries that run on the engine:** the
   compositor copies each entry into a directory first on the desk's
   `XDG_DATA_DIRS`, with every `Exec` running
   `domicile open --electron <id> -- <the original Exec>`, and without
@@ -77,13 +93,13 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   an Electron app, so an `Exec` of `env` never takes over `env`), so `domicile exec slack` or
   `slack` in a terminal runs on the engine rather than starting the app's own
   Electron beside the engine's instance. The copies and scripts are written
-  at start and again when a reload changes the list. An entry in the data home
+  at start and again when the list changes. An entry in the data home
   (`~/.local/share/applications`) comes before every data directory, so it
   can't be overridden; that is logged as an error. The app's own package
   installs and updates it; nothing is repackaged.
 - **`lib.withoutElectron`** in the flake, for a Nix config, makes a copy of an
-  app's package without the Electron it bundles, since an app in
-  `electron.apps` never runs it: Electron's binary becomes a script that
+  app's package without the Electron it bundles, since an app on the
+  engine never runs it: Electron's binary becomes a script that
   says the app runs on Domicile only, and everything beside it but
   `resources/` goes
   ([`without-electron.nix`](../../distro/nix/without-electron.nix)).
@@ -1157,7 +1173,7 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] Manganese: message boxes over the window's page, the app's buttons in its order; Enter presses its default and Escape its cancel
 - [x] `electron-host`: `dialog.showMessageBox`
 - [x] `domicile open --electron`: the app from its entry or path, and a notification saying why when it can't open
-- [x] `electron.apps`: every start of a listed entry goes through `domicile open --electron`
+- [x] Installed apps run on the engine by default (`electron`): every start of a listed entry goes through `domicile open --electron`
 - [x] an app's own schemes kept for the next engine start
 - [x] the quirks table: known phase-2 apps are refused before their main runs
 - [x] known apps' schemes (Element, Claude, Slack, ChatGPT, from their own runs) register from the first engine start (`KNOWN` in `platform/core/launch/src/electron_schemes.rs`)

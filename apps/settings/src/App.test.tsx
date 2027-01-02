@@ -20,6 +20,7 @@ import type {
   BrowserProfiles,
   DeskKeys,
   EngineFlags,
+  InstalledElectronApp,
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
@@ -207,6 +208,7 @@ const renderApp = async (
     config = {},
     configExtensions = [],
     deskKeys,
+    electronApps,
     flags,
     heldKeys,
     installed = INSTALLED,
@@ -236,6 +238,8 @@ const renderApp = async (
     configExtensions?: string[];
     /** The shell's and apps' keys; none by default. */
     deskKeys?: DeskKeys;
+    /** The installed Electron apps; none by default. */
+    electronApps?: InstalledElectronApp[];
     /** Chromium's flags; none by default. */
     flags?: EngineFlags;
     /** Who holds each of these keys, which no command can take. */
@@ -257,6 +261,7 @@ const renderApp = async (
     chosen: chosen ?? undefined,
     configExtensions,
     deskKeys: structuredClone(deskKeys),
+    electronApps,
     files: { ...files(config, writable, options), systemKeyboard },
     flags: structuredClone(flags),
     heldKeys,
@@ -614,7 +619,8 @@ describe(App, () => {
     });
 
     it("lists the settings that are on their pages, and no others", async () => {
-      await renderApp("Appearance");
+      const slack = { can_run: true, ids: ["slack.desktop"], name: "Slack" };
+      await renderApp("Appearance", { electronApps: [slack] });
       const main = () => within(screen.getByRole("main"));
       try {
         // Each page is opened once, as drawing one is what takes the time.
@@ -636,9 +642,12 @@ describe(App, () => {
               ),
             ).toEqual([]);
             // A row that opens another page is found as that page.
-            const titles = [...settings, ...Object.values(PAGES)].map(
-              ({ title }) => title,
-            );
+            const titles = [
+              ...[...settings, ...Object.values(PAGES)].map(
+                ({ title }) => title,
+              ),
+              slack.name,
+            ];
             expect(
               [
                 ...screen
@@ -1535,6 +1544,34 @@ describe(App, () => {
           lockdown: { disable_camera: true },
         });
       });
+    });
+
+    it("takes an app off the desktop's browser, and puts it back", async () => {
+      const { host, user } = await renderApp("Apps", {
+        electronApps: [
+          { can_run: true, ids: ["slack.desktop"], name: "Slack" },
+          { can_run: false, ids: ["chatgpt.desktop"], name: "ChatGPT" },
+        ],
+      });
+      const slack = await screen.findByRole("switch", { name: "Slack" });
+      expect(slack).toBeChecked();
+      expect(screen.getByRole("switch", { name: "ChatGPT" })).not.toBeChecked();
+      expect(screen.getByText("Doesn't work with it yet.")).toBeVisible();
+      await user.click(slack);
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          electron: { except: ["slack.desktop"] },
+        });
+      });
+      await user.click(slack);
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({});
+      });
+    });
+
+    it("leaves the browser card out with no apps to share it", async () => {
+      await renderApp("Apps");
+      expect(screen.queryByText("Share the desktop's browser")).toBeNull();
     });
 
     it("says startup commands change only in a config Settings can't write", async () => {

@@ -327,17 +327,22 @@ export type DisplayTransform =
   "normal" | "rotate-90" | "rotate-180" | "rotate-270";
 
 /**
- * Installed Electron apps that run on the desktop's engine instead of the
- * Electron they ship. See `docs/architecture/ELECTRON-APPS.md`.
+ * Which installed Electron apps run on the desktop's engine instead of the
+ * Electron they ship: every one found, except those the engine can't run.
+ * See `docs/architecture/ELECTRON-APPS.md`.
  */
 export type ElectronConfig = {
   /**
-   * Desktop file ids, as `slack.desktop`. Whatever starts one of these
-   * entries (the launcher, a link, a notification) runs it with
-   * `domicile open --electron`. An app the engine can't run doesn't open,
-   * and a notification says why.
+   * Apps that run on the engine though the desktop doesn't find them or
+   * knows them not to run, by desktop file id. One that can't run doesn't
+   * open, and a notification says why.
    */
   apps?: string[];
+  /**
+   * Apps that keep their own Electron, by desktop file id, as
+   * `slack.desktop`.
+   */
+  except?: string[];
 };
 
 /** One extension's settings. See [`ExtensionsConfig::settings`]. */

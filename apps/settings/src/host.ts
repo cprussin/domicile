@@ -229,6 +229,9 @@ export type SettingsFiles = Omit<Reply<"files">, "system_keyboard" | "type"> & {
  */
 export type SystemKeyboard = NonNullable<Reply<"files">["system_keyboard"]>;
 
+/** An Electron app installed on the computer. */
+export type InstalledElectronApp = Reply<"electron_apps">["apps"][number];
+
 /** The installed icon and cursor themes, by title. */
 export type InstalledThemes = Omit<Reply<"themes">, "type">;
 
@@ -309,6 +312,8 @@ export type SettingsHost = {
   openUrl: (url: string) => Promise<void>;
   mediaDevices: () => Promise<MediaDevices>;
   themes: () => Promise<InstalledThemes>;
+  /** The Electron apps installed on the computer. */
+  electronApps: () => Promise<InstalledElectronApp[]>;
   /** The lit monitors. */
   monitors: () => Promise<Monitor[]>;
   /** The shell's and apps' keys. */
@@ -442,6 +447,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     detailedLogging: async () => {
       const reply = await ask({ type: "detailed_logging" }, "detailed_logging");
       return reply.on;
+    },
+    electronApps: async () => {
+      const reply = await ask({ type: "electron_apps" }, "electron_apps");
+      return reply.apps;
     },
     engineFlags: async () => {
       const { flags, left_out } = await ask(

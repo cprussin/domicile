@@ -1557,30 +1557,36 @@ pub struct LockdownConfig {
     pub disable_sound_output: bool,
 }
 
-/// Installed Electron apps that run on the desktop's engine instead of the
-/// Electron they ship. See `docs/architecture/ELECTRON-APPS.md`.
+/// Which installed Electron apps run on the desktop's engine instead of the
+/// Electron they ship: every one found, except those the engine can't run.
+/// See `docs/architecture/ELECTRON-APPS.md`.
 // `PartialEq` lets a reload detect a change; see the compositor's
 // `Restatement`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ElectronConfig {
-    /// Desktop file ids, as `slack.desktop`. Whatever starts one of these
-    /// entries (the launcher, a link, a notification) runs it with
-    /// `domicile open --electron`. An app the engine can't run doesn't open,
-    /// and a notification says why.
+    /// Apps that keep their own Electron, by desktop file id, as
+    /// `slack.desktop`.
+    pub except: Vec<String>,
+    /// Apps that run on the engine though the desktop doesn't find them or
+    /// knows them not to run, by desktop file id. One that can't run doesn't
+    /// open, and a notification says why.
     pub apps: Vec<String>,
 }
 
 impl ElectronConfig {
     fn validate(&self) -> Result<(), ConfigError> {
-        match self
-            .apps
-            .iter()
-            .find(|app| app.is_empty() || app.contains('/'))
-        {
+        for (key, apps) in [("except", &self.except), ("apps", &self.apps)] {
+            if let Some(app) = apps.iter().find(|app| app.is_empty() || app.contains('/')) {
+                return Err(ConfigError::Validation(format!(
+                    "electron.{key} holds {app:?}, which is no desktop file id; name the entry \
+                     as `slack.desktop`"
+                )));
+            }
+        }
+        match self.apps.iter().find(|app| self.except.contains(app)) {
             Some(app) => Err(ConfigError::Validation(format!(
-                "electron.apps holds {app:?}, which is no desktop file id; name the entry \
-                 as `slack.desktop`"
+                "electron.apps and electron.except both hold {app}; leave it in one"
             ))),
             None => Ok(()),
         }

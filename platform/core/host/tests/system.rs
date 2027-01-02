@@ -4240,6 +4240,22 @@ mod desk_apps {
     }
 
     #[test]
+    fn the_desk_gets_ready_to_list_applications_first() {
+        let (home, system, heard) = desk(&[("data/applications/a.desktop", "")], None);
+        let added = home.path().join("data/applications/added.desktop");
+        let system = system.before_listing_apps(move || {
+            std::fs::write(&added, entry("Added", "added", "")).unwrap();
+        });
+
+        system.handle(1, SystemRequest::Apps);
+
+        assert!(matches!(
+            reply(&heard, 1),
+            SystemReply::Apps { apps } if apps.len() == 1
+        ));
+    }
+
+    #[test]
     fn a_terminal_application_is_not_listed_on_a_desk_with_no_terminal() {
         let (_home, system, heard) = desk(
             &[(

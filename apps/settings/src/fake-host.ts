@@ -10,6 +10,7 @@ import type {
   EngineFlags,
   ExtensionSettings,
   HistorySource,
+  InstalledElectronApp,
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
@@ -44,6 +45,8 @@ export type FakeHostState = {
   media: MediaDevices;
   /** The installed icon and cursor themes; none by default. */
   themes?: InstalledThemes | undefined;
+  /** The installed Electron apps; none by default. */
+  electronApps?: InstalledElectronApp[] | undefined;
   /** The lit monitors; none by default. */
   monitors?: Monitor[] | undefined;
   /** The shell's and apps' keys; none by default. */
@@ -168,6 +171,7 @@ export const fakeHost = (initial: FakeHostState) => {
         structuredClone(state.deskKeys ?? { apps: [], shell: [] }),
       ),
     detailedLogging: () => Promise.resolve(state.detailed ?? false),
+    electronApps: () => Promise.resolve([...(state.electronApps ?? [])]),
     engineFlags: () =>
       Promise.resolve(
         structuredClone(state.flags ?? { flags: [], left_out: false }),

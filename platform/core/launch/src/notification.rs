@@ -7,7 +7,12 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use zbus::export::ordered_stream::OrderedStreamExt;
+use zbus::message::Type;
 use zbus::Variant;
+
+/// The notification server's name and interface.
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 
 /// The application name shown on notifications.
 const APP_NAME: &str = "Domicile";
@@ -39,22 +44,68 @@ pub fn notify(
     summary: &str,
     body: &str,
 ) -> Result<u32, zbus::Error> {
+    send(bus, icon, summary, body, &[])
+}
+
+/// The key of the one button [`notify_with_button`] gives.
+const BUTTON: &str = "button";
+
+/// Shows what [`notify`] does, with a button that says `button`, and waits
+/// until the user presses it, or the notification goes. Returns whether it was
+/// pressed.
+pub fn notify_with_button(
+    bus: &zbus::Connection,
+    icon: &str,
+    summary: &str,
+    body: &str,
+    button: &str,
+) -> Result<bool, zbus::Error> {
+    // Listening before asking: the user may press it before `Notify` returns
+    // the id.
+    let rule = zbus::MatchRule::builder()
+        .msg_type(Type::Signal)
+        .interface(NOTIFICATIONS)
+        .build()?;
+    let mut signals = zbus::block_on(zbus::MessageStream::for_match_rule(rule, bus, None))?;
+    let id = send(bus, icon, summary, body, &[BUTTON, button])?;
+    while let Some(signal) = zbus::block_on(signals.next()) {
+        let signal = signal?;
+        let header = signal.header();
+        match header.member().map(|member| member.as_str()) {
+            Some("ActionInvoked") => {
+                let (pressed, key): (u32, String) = signal.body().deserialize()?;
+                if pressed == id && key == BUTTON {
+                    return Ok(true);
+                }
+            }
+            Some("NotificationClosed") => {
+                let (closed, _reason): (u32, u32) = signal.body().deserialize()?;
+                if closed == id {
+                    return Ok(false);
+                }
+            }
+            _ => {}
+        }
+    }
+    // The bus ended, as it does with the session.
+    Ok(false)
+}
+
+/// Sends `Notify`, with `actions` as it takes them: each key, then its label.
+fn send(
+    bus: &zbus::Connection,
+    icon: &str,
+    summary: &str,
+    body: &str,
+    actions: &[&str],
+) -> Result<u32, zbus::Error> {
     let hints = HashMap::from([("urgency", Variant::from(CRITICAL))]);
     zbus::block_on(bus.call_method(
-        Some("org.freedesktop.Notifications"),
+        Some(NOTIFICATIONS),
         "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
+        Some(NOTIFICATIONS),
         "Notify",
-        &(
-            APP_NAME,
-            0_u32,
-            icon,
-            summary,
-            body,
-            Vec::<&str>::new(),
-            hints,
-            -1_i32,
-        ),
+        &(APP_NAME, 0_u32, icon, summary, body, actions, hints, -1_i32),
     ))?
     .body()
     .deserialize()
@@ -63,9 +114,9 @@ pub fn notify(
 /// Takes notification `id` down, if it is still up.
 pub fn close(bus: &zbus::Connection, id: u32) -> Result<(), zbus::Error> {
     zbus::block_on(bus.call_method(
-        Some("org.freedesktop.Notifications"),
+        Some(NOTIFICATIONS),
         "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
+        Some(NOTIFICATIONS),
         "CloseNotification",
         &(id,),
     ))

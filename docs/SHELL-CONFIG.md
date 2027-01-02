@@ -177,7 +177,7 @@ An edit applies to the running desktop, and windows stay open:
 | `theme.icon_theme` | Shell and windows that read the settings portal follow; tray icons redrawn and later notifications drawn in it; manganese on the next menu or launcher opening, and title bars when a new app id appears |
 | `spellcheck` | Text fields check spelling in the new languages, or stop |
 | `files.omit` | Launcher file index rebuilt |
-| `electron.apps` | Starting a newly listed app runs it on the engine; apps already running stay as they are |
+| `electron` | An app's next start runs it where the config says; apps already running stay as they are |
 | `extensions` | Extensions installed or removed ([EXTENSIONS.md](/docs/architecture/EXTENSIONS.md)) |
 | `browser` | Profiles, sites, protections and block lists updated ([BROWSER-PROFILES.md](/docs/architecture/BROWSER-PROFILES.md)) |
 | `agents.web` | Agents on the web connect, or are cut off ([AGENTS.md](AGENTS.md#agents-on-the-web)) |
@@ -213,9 +213,12 @@ An edit applies to the running desktop, and windows stay open:
   only those the crash took run again.
 - `files`: what the launcher's file index leaves out. See
   [LAUNCHER.md](LAUNCHER.md).
-- `electron.apps`: desktop file ids of installed Electron apps that run on
-  the desktop's engine instead of the Electron they ship:
-  `{ "electron": { "apps": ["slack.desktop"] } }`. Whatever starts the
+- `electron`: which installed Electron apps run on the desktop's engine
+  instead of the Electron they ship. Every one found does, but for those the
+  engine is known not to run. `except` lists desktop file ids that keep their
+  own Electron: `{ "electron": { "except": ["slack.desktop"] } }`. `apps`
+  lists ids that run on the engine though they aren't found or aren't known to
+  run there. Listing an app in both is refused. Whatever starts the
   entry (the launcher, a link, a notification) runs it with
   `domicile open --electron`. An entry in `~/.local/share/applications`
   can't be overridden, and is logged. See

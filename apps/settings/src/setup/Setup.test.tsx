@@ -168,6 +168,50 @@ describe("Setup", () => {
     ]);
   });
 
+  it("says which apps need signing in to again", async () => {
+    const app = (name: string, can_run = true) => ({
+      can_run,
+      ids: [`${name}.desktop`],
+      name,
+    });
+    open(
+      state(
+        { electron: { except: ["Zulip"] } },
+        {
+          electronApps: [
+            app("Element"),
+            app("Signal"),
+            app("Zulip"),
+            app("ChatGPT", false),
+          ],
+        },
+      ),
+    );
+    expect(
+      await screen.findByText(
+        "Element and Signal will share the desktop's browser, so you'll need to sign in again the first time.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("counts the apps to sign in to past the first few", async () => {
+    open(
+      state(
+        {},
+        {
+          electronApps: ["Bruno", "Element", "Signal", "Slack"].map((name) => ({
+            can_run: true,
+            ids: [`${name}.desktop`],
+            name,
+          })),
+        },
+      ),
+    );
+    expect(
+      await screen.findByText(/^Bruno, Element, and 2 more apps will share/u),
+    ).toBeVisible();
+  });
+
   it("skips to the desktop, changing nothing", async () => {
     const app = open(state({}, { tour: true }));
     await press(app, "Skip to my desktop");

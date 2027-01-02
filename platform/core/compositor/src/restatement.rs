@@ -25,7 +25,7 @@
 //! | `shell_options.theme` | sent to Domicile's apps (`Portals::override_theme`), besides the shell with its other options |
 //! | `spellcheck.*` | sent to every chrome, whose browser checks spelling in those languages (`DesktopState::set_spellcheck`) |
 //! | `files.omit` | sent to the index, which rewalks the home (`omit_from_the_index`) |
-//! | `electron.apps` | the entries that run them on the engine written again (`write_the_electron_entries`) |
+//! | `electron.*` | the entries that run Electron apps on the engine written again (`ElectronEntries::reconfigure`) |
 //! | `extensions.*` | sent to every chrome, whose browser installs them (`hand_over_the_extensions`) |
 //! | `browser.*` | sent to every chrome, whose browser takes up the profiles (`hand_over_the_browser_profiles`) |
 //! | `lock.*` | the verifier replaced; the desktop stays as locked as it was (`rekey_the_lock`, `Lock::rekeyed`) |
@@ -55,8 +55,8 @@
 //! restated and an unchanged one is not.
 
 use domicile_config::{
-    AgentsConfig, BrowserConfig, Config, ExtensionsConfig, IdleConfig, KeyRepeat, KeyboardConfig,
-    LockConfig, LockdownConfig, Omit, SpellcheckConfig, ThemeConfig,
+    AgentsConfig, BrowserConfig, Config, ElectronConfig, ExtensionsConfig, IdleConfig, KeyRepeat,
+    KeyboardConfig, LockConfig, LockdownConfig, Omit, SpellcheckConfig, ThemeConfig,
 };
 use domicile_portal_settings::ThemeOverrides;
 use domicile_protocol::Theme;
@@ -95,8 +95,8 @@ pub struct Restatement {
     pub spellcheck: Option<SpellcheckConfig>,
     /// What the file index leaves out, or `None` if unchanged.
     pub omit: Option<Omit>,
-    /// The Electron apps that run on the engine, or `None` if unchanged.
-    pub electron_apps: Option<Vec<String>>,
+    /// Which Electron apps run on the engine, or `None` if unchanged.
+    pub electron: Option<ElectronConfig>,
     /// The extensions the browser process installs, or `None` if unchanged.
     pub extensions: Option<ExtensionsConfig>,
     /// The browser profiles, or `None` if unchanged.
@@ -144,7 +144,7 @@ impl Restatement {
                 .then(|| now.theme.force_dark.clone()),
             spellcheck: (was.spellcheck != now.spellcheck).then(|| now.spellcheck.clone()),
             omit: (was.files.omit != now.files.omit).then(|| now.files.omit.clone()),
-            electron_apps: (was.electron != now.electron).then(|| now.electron.apps.clone()),
+            electron: (was.electron != now.electron).then(|| now.electron.clone()),
             extensions: (was.extensions != now.extensions).then(|| now.extensions.clone()),
             browser: (was.browser != now.browser).then(|| now.browser.clone()),
             agents: (was.agents != now.agents).then(|| now.agents.clone()),
@@ -303,10 +303,10 @@ mod tests {
         let now = parsed(r#"{ "electron": { "apps": ["slack.desktop"] } }"#);
 
         assert_eq!(
-            Restatement::between(&was, &now).electron_apps,
-            Some(vec!["slack.desktop".to_string()])
+            Restatement::between(&was, &now).electron,
+            Some(now.electron.clone())
         );
-        assert_eq!(Restatement::between(&now, &now).electron_apps, None);
+        assert_eq!(Restatement::between(&now, &now).electron, None);
     }
 
     #[test]

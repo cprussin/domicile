@@ -394,6 +394,14 @@ fn read_chrome_messages(
     })
     .sharing_window_requests(hub.window_requests.clone())
     .sharing_bells(hub.bells.clone())
+    .before_listing_apps({
+        let hub = hub.clone();
+        move || {
+            if let Some(entries) = hub.electron_entries.get() {
+                entries.catch_up();
+            }
+        }
+    })
     .adding_virtual_monitors_with({
         let hub = hub.clone();
         move |wanted| {

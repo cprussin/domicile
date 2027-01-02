@@ -45,6 +45,7 @@ use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     desk_keys::DeskKeys,
+    electron_apps::InstalledElectronApp,
     extensions::{ExtensionSettings, InstalledExtension},
     history::{BrowsingData, HistoryItem, HistoryQuery},
     media_devices::{MediaDevices, MediaKind},
@@ -229,6 +230,7 @@ enum AppRequest {
         extension: String,
     },
     ConfigExtensions,
+    ElectronApps,
     ChooseFolder,
     MediaDevices,
     Themes,
@@ -349,6 +351,10 @@ enum AppReply {
     },
     ConfigExtensions {
         ids: Vec<String>,
+    },
+    /// The Electron apps installed, by name.
+    ElectronApps {
+        apps: Vec<InstalledElectronApp>,
     },
     MediaDevices(MediaDevices),
     /// The installed icon and cursor themes, by title.
@@ -547,6 +553,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         AppRequest::ChooseFolder => (host.choose_folder)().map(|path| AppReply::Folder { path }),
         AppRequest::ConfigExtensions => match (host.ask)(&Request::ConfigExtensions)? {
             Response::ConfigExtensions { ids } => Ok(AppReply::ConfigExtensions { ids }),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::ElectronApps => match (host.ask)(&Request::ElectronApps)? {
+            Response::ElectronApps { apps } => Ok(AppReply::ElectronApps { apps }),
             other => Err(refusal_or_surprise(other)),
         },
         AppRequest::MediaDevices => match (host.ask)(&Request::MediaDevices)? {
