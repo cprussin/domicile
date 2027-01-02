@@ -55,16 +55,19 @@ export const lightestOther = ({
   ).id;
 };
 
-/** Whether Domicile's runs and `other`'s overlap: neither is clearly ahead. */
+/** How far apart two medians can be and still count as about even. */
+const ABOUT_EVEN = 0.02;
+
+/** Whether Domicile and `other` are about even: runs that overlap, or medians within 2%. */
 export const breaksEven = (
-  { values }: Measure,
+  { values: { domicile, ...others } }: Measure,
   other: Exclude<Desktop, "domicile">,
 ): boolean => {
-  const range = values[other];
+  const range = others[other];
   return (
     range !== undefined &&
-    values.domicile.min <= range.max &&
-    range.min <= values.domicile.max
+    ((domicile.min <= range.max && range.min <= domicile.max) ||
+      Math.abs(domicile.median / range.median - 1) <= ABOUT_EVEN)
   );
 };
 

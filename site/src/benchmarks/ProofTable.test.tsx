@@ -12,8 +12,8 @@ test("marks the best median of each measure, whichever desktop has it", () => {
       .getAllByRole("cell")
       .filter((cell) => cell.dataset.best === "true")
       .map((cell) => cell.textContent);
-  expect(best("Open a browser")).toEqual(["1.27 s"]);
-  expect(best("Memory with nothing open")).toEqual(["482 MiB"]);
+  expect(best("Open a browser")).toEqual(["1.08 s"]);
+  expect(best("Memory with nothing open")).toEqual(["480 MiB"]);
 });
 
 test("says a night that isn't final is preliminary, and links its results", () => {
@@ -21,9 +21,9 @@ test("says a night that isn't final is preliminary, and links its results", () =
 
   expect(screen.getByText(/Preliminary/)).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: /benchmarks-108-1/ }),
+    screen.getByRole("link", { name: /benchmarks-110-1/ }),
   ).toHaveAttribute(
     "href",
-    "https://github.com/cprussin/domicile/releases/tag/benchmarks-108-1",
+    "https://github.com/cprussin/domicile/releases/tag/benchmarks-110-1",
   );
 });

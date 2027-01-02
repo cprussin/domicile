@@ -76,10 +76,10 @@ test("says the memory saved grows with each app, from even with the browser open
 });
 
 test("says nothing of it when the night doesn't show each step, or didn't measure them", () => {
-  // Behind with the browser open.
+  // More than 2% behind with the browser open.
   expect(
     memoryTrend(
-      memoryNight([700, 480], [950, 862], [1258, 1330], [1670, 1840]),
+      memoryNight([700, 480], [885, 862], [1258, 1330], [1670, 1840]),
     ),
   ).toBeUndefined();
   // No clear win with Slack.

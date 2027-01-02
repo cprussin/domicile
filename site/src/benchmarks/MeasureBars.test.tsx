@@ -13,10 +13,10 @@ test("lists every desktop with its median, Domicile first", () => {
     screen.getByRole("figure", { name: /Open a browser/ }),
   ).getAllByRole("listitem");
   expect(rows.map((row) => row.textContent)).toEqual([
-    "Domicile1.27 s",
-    "GNOME3.12 s",
-    "Hyprland3.01 s",
-    "Plasma3.61 s",
+    "Domicile1.08 s",
+    "GNOME3.01 s",
+    "Hyprland3.15 s",
+    "Plasma3.52 s",
     "Sway3.4 s",
   ]);
 });
