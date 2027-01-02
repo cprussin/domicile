@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 
 /** What a desk window's page tells the desk when an arrow key is pressed in it. */
 type TourMessage = { desk: string; tour: -1 | 1 };
+/** What it tells the desk when its way to try Domicile is pressed. */
+type TryMessage = { desk: string; tryIt: true };
 
 /** Where the desk listens for its windows' pages, which are this site's. */
 const CHANNEL = "domicile-site:tour";
@@ -49,28 +51,48 @@ const isTourMessage = (data: unknown): data is TourMessage =>
   "tour" in data &&
   (data.tour === -1 || data.tour === 1);
 
+const isTryMessage = (data: unknown): data is TryMessage =>
+  typeof data === "object" &&
+  data !== null &&
+  "desk" in data &&
+  typeof data.desk === "string" &&
+  "tryIt" in data;
+
 /** In a desk window's page, tells the desk around it to step the tour. */
 export const tellDesk = (tour: -1 | 1): void => {
+  tell((desk): TourMessage => ({ desk, tour }));
+};
+
+/** In a desk window's page, opens the desk's Try it; whether there's a desk. */
+export const askDeskToTry = (): boolean =>
+  tell((desk): TryMessage => ({ desk, tryIt: true }));
+
+/** Tells the desk around this page, if there is one; whether there was. */
+const tell = (message: (desk: string) => TourMessage | TryMessage): boolean => {
   const desk = window.sessionStorage.getItem(DESK);
   if (desk !== null) {
-    const message: TourMessage = { desk, tour };
     const channel = new BroadcastChannel(CHANNEL);
-    channel.postMessage(message);
+    channel.postMessage(message(desk));
     channel.close();
   }
+  return desk !== null;
 };
 
 /**
  * Calls `onStep` while `active` for each arrow key pressed on the desk, or in
- * one of its windows' pages, which tell it with `tellDesk`.
+ * one of its windows' pages, which tell it with `tellDesk`, and `onTry` when
+ * one asks with `askDeskToTry`.
  */
 export const useTourKeys = (
   active: boolean,
   onStep: (step: -1 | 1) => void,
+  onTry: () => void,
 ): void => {
   const step = useRef(onStep);
+  const tryIt = useRef(onTry);
   useEffect(() => {
     step.current = onStep;
+    tryIt.current = onTry;
   });
   useEffect(() => {
     if (active) {
@@ -85,6 +107,8 @@ export const useTourKeys = (
       channel.addEventListener("message", (event: MessageEvent) => {
         if (isTourMessage(event.data) && event.data.desk === desk) {
           step.current(event.data.tour);
+        } else if (isTryMessage(event.data) && event.data.desk === desk) {
+          tryIt.current();
         }
       });
       window.sessionStorage.setItem(DESK, desk);

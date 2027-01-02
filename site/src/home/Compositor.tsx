@@ -2,6 +2,7 @@ import { css } from "../../styled-system/css";
 import { Media } from "../media/Media";
 import { LinkButton } from "../page/LinkButton";
 import { OneChromium } from "./OneChromium";
+import { TryTonight } from "./TryTonight";
 
 type Props = {
   /** `window` when it fills a window of the desk on the homepage. */
@@ -30,12 +31,10 @@ export const Compositor = ({ where }: Props) => (
             Chromium.
           </strong>{" "}
           One engine draws your desktop and your websites, and runs your
-          Electron apps too. One is the least Chromiums you&apos;ll ever run.
+          Electron apps too. The least Chromium you&apos;ll ever run.
         </p>
         <div className={actionsStyles}>
-          <LinkButton href="/docs/install" size="lg">
-            Try it tonight
-          </LinkButton>
+          <TryTonight where={where} />
           <LinkButton href="/docs/how-it-works" size="lg" variant="outline">
             How it works
           </LinkButton>
@@ -56,6 +55,10 @@ export const Compositor = ({ where }: Props) => (
         <strong>The shell</strong> is a web app. Restyle the whole desktop with
         CSS; rewrite it in React.
       </li>
+      <li>
+        <strong>AI agents</strong> get a pointer and keyboard of their own, and
+        work beside you.
+      </li>
     </ul>
     <Media
       alt="SuperTuxKart, a web page and Big Buck Bunny side by side in one shell"
@@ -71,6 +74,9 @@ export const Compositor = ({ where }: Props) => (
   </section>
 );
 
+/** A desk window on a laptop's screen: the whole hook still fits. */
+const SHORT = "@media (max-height: 260px)";
+
 const openingStyles = css({
   display: "grid",
   gap: 8,
@@ -83,7 +89,11 @@ const openingStyles = css({
 
 const hookStyles = css({
   // A desk window opens on the hook alone.
-  "&[data-where=window]": { minBlockSize: "100dvh", paddingBlock: 6 },
+  "&[data-where=window]": {
+    [SHORT]: { paddingBlock: 3 },
+    minBlockSize: "100dvh",
+    paddingBlock: 6,
+  },
   alignContent: "center",
   alignItems: "center",
   columnGap: 14,
@@ -109,7 +119,7 @@ const titleStyles = css({
   textWrap: "balance",
 });
 
-const pitchStyles = css({ display: "grid", gap: 5 });
+const pitchStyles = css({ [SHORT]: { gap: 3 }, display: "grid", gap: 5 });
 
 const ledeStyles = css({
   "& strong": { color: "foreground" },

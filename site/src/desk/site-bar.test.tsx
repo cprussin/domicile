@@ -16,6 +16,7 @@ const MANGANESE = {
     <Item key="workspaces" name="workspaces" />,
   ],
   right: [
+    <Item key="agents" name="agents" />,
     <Item key="settings" name="settings" />,
     <Item key="notifications" name="notifications" />,
   ],
@@ -23,21 +24,29 @@ const MANGANESE = {
 const shown = (items: readonly ReactNode[]) =>
   renderToStaticMarkup(<>{items}</>);
 
-test("keeps the launcher and workspaces but not the tray", () => {
-  const bar = siteBar(MANGANESE, <Item key="site" name="site" />);
+test("keeps the launcher and workspaces but not the tray, then the way to try it", () => {
+  const bar = siteBar(
+    MANGANESE,
+    <Item key="site" name="site" />,
+    <Item key="try" name="try" />,
+  );
 
-  expect(shown(bar.left)).toBe("<i>launcher</i><i>workspaces</i>");
+  expect(shown(bar.left)).toBe("<i>launcher</i><i>workspaces</i><i>try</i>");
   expect(shown(bar.center)).toBe("<i>clock</i>");
 });
 
-test("puts the site's links first on the right, and drops notifications", () => {
-  const bar = siteBar(MANGANESE, <Item key="site" name="site" />);
+test("puts the site's links after the agent on the right, and drops notifications", () => {
+  const bar = siteBar(
+    MANGANESE,
+    <Item key="site" name="site" />,
+    <Item key="try" name="try" />,
+  );
 
-  expect(shown(bar.right)).toBe("<i>site</i><i>settings</i>");
+  expect(shown(bar.right)).toBe("<i>agents</i><i>site</i><i>settings</i>");
 });
 
 test("fails once Manganese's bar no longer has what it leaves out", () => {
   expect(() =>
-    siteBar({ ...MANGANESE, right: [] }, <Item key="site" name="site" />),
+    siteBar({ ...MANGANESE, right: [] }, undefined, undefined),
   ).toThrow("site bar: Manganese's bar has changed");
 });

@@ -91,7 +91,8 @@ const stored = (): string | null => {
   }
 };
 
-const store = (label: string) => {
+/** Remembers a pick of `label`, so the next page of docs opens on it. */
+export const store = (label: string) => {
   try {
     window.localStorage.setItem(KEY, label);
   } catch {
