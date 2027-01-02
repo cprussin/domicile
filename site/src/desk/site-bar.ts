@@ -8,12 +8,16 @@ const keyed = (item: ReactNode, key: string): boolean =>
   isValidElement(item) && item.key === key;
 
 /**
- * Manganese's bar for a visitor: `links` to the site on the right, after the
+ * Manganese's bar for a visitor: `tryIt` after the workspaces, `links` to the site on the right, after the
  * agent's item, so they stay put as it comes and goes. There are no
  * notifications, which a web page never gets, and no tray, whose overflow
  * button would open onto nothing. Fails if Manganese's bar no longer has them.
  */
-export const siteBar = (bar: BarLayout, links: ReactNode): BarLayout => {
+export const siteBar = (
+  bar: BarLayout,
+  links: ReactNode,
+  tryIt: ReactNode,
+): BarLayout => {
   const launcher = bar.left.find((item) => keyed(item, "launcher"));
   if (
     !isValidElement<{ children?: ReactNode }>(launcher) ||
@@ -25,7 +29,10 @@ export const siteBar = (bar: BarLayout, links: ReactNode): BarLayout => {
     const [button] = Children.toArray(launcher.props.children);
     return {
       ...bar,
-      left: bar.left.map((item) => (item === launcher ? button : item)),
+      left: [
+        ...bar.left.map((item) => (item === launcher ? button : item)),
+        tryIt,
+      ],
       right: [
         ...bar.right.filter((item) => keyed(item, "agents")),
         links,
