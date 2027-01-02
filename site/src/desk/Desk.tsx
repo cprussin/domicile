@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { css } from "../../styled-system/css";
 import { CommunityIcon } from "../page/community";
 import { REPO } from "../page/repo";
+import { AGENT_PAGE, AGENT_PAGE_TITLE, agentDemo } from "./agent-demo";
 import { chapterWindow, watchChapters } from "./chapter-watch";
 import { DesktopMenu, desktopMenu } from "./DesktopMenu";
 import type { Desktop } from "./desktops";
@@ -194,10 +195,14 @@ const boot = (
   });
   let stopped = false;
   let resize: (() => void) | undefined;
+  let agent: ReturnType<typeof agentDemo> | undefined;
   const watching = watchChapters(
     mountedIn,
     chapters.map(({ slug }) => slug),
-    onChapter,
+    (index) => {
+      agent?.show(chapters[index]?.slug === AGENTS);
+      onChapter(index);
+    },
   );
   import("@domicile-desktop/sdk/fake-desktop")
     .then(async ({ FakeDesktop, fakeListening }) => {
@@ -255,6 +260,17 @@ const boot = (
           window.addEventListener("resize", resize);
           await openChapters(fake, chapters, underFirst, desktop);
           goTo(0);
+          if (desktop === "manganese") {
+            // Only Manganese shows an agent's pointer.
+            agent = agentDemo(fake, {
+              frame: () =>
+                mountedIn.querySelector<HTMLIFrameElement>(
+                  `iframe[data-asked$="${AGENT_PAGE}"]`,
+                ) ?? undefined,
+              still: window.matchMedia("(prefers-reduced-motion: reduce)")
+                .matches,
+            });
+          }
           await Promise.race([
             framesLoaded().then(() => settled(mountedIn)),
             // A page that never loads, or a motion that never ends, mustn't
@@ -282,6 +298,9 @@ const boot = (
     stop();
   };
 };
+
+/** The chapter an agent works beside. */
+const AGENTS = "agents";
 
 /** The longest the desk waits for its pages and motions, in milliseconds. */
 const READY_AT_MOST = 8000;
@@ -322,6 +341,17 @@ const openChapters = async (
         fake.press("Meta+k");
         await later();
       }
+    }
+    if (chapter.slug === AGENTS && desktop === "manganese") {
+      // The agent's window, beside the chapter's.
+      fake.openBrowser(`${window.location.origin}${AGENT_PAGE}`, {
+        title: AGENT_PAGE_TITLE,
+      });
+      await later();
+      fake.press("Meta+b");
+      await later();
+      fake.press("Meta+h");
+      await later();
     }
   }
 };
