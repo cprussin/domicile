@@ -1,10 +1,17 @@
 import { css } from "../../styled-system/css";
 import { browserClaim, memoryClaim } from "../benchmarks/claims";
 import { MeasureBars } from "../benchmarks/MeasureBars";
+import { ProofTable } from "../benchmarks/ProofTable";
 import type { ChapterProps } from "./Chapter";
 import { Callout, Chapter } from "./Chapter";
 
-/** Why one engine beats a browser inside a compositor: each page drawn once. */
+const METHOD =
+  "https://github.com/cprussin/domicile/tree/main/tools/benchmarks#readme";
+
+/**
+ * Why one engine beats a browser inside a compositor: each page drawn once.
+ * Then every number, losses included.
+ */
 export const Lighter = ({ night, heading }: ChapterProps) => {
   const fast = browserClaim(night.measures.browserLaunch);
   const light = memoryClaim(night.measures.busyMemory);
@@ -45,6 +52,22 @@ export const Lighter = ({ night, heading }: ChapterProps) => {
         measure={night.measures.busyMemory}
         preliminary={night.preliminary}
       />
+      <div className={proofStyles} id="benchmarks">
+        <h3 className={proofTitleStyles}>Don&apos;t take our word for it.</h3>
+        <p className={mutedStyles}>
+          Every desktop gets the same machine, the same apps and the same
+          features turned on, then we measure. Where we lose, it&apos;s in the
+          table too.
+          {night.preliminary
+            ? " These are preliminary: the final runs come before the release."
+            : undefined}
+        </p>
+        <ProofTable night={night} />
+        <p className={mutedStyles}>
+          Think we rigged it? <a href={METHOD}>Read how it&apos;s run</a>, then
+          run it yourself.
+        </p>
+      </div>
     </Chapter>
   );
 };
@@ -67,6 +90,19 @@ const Pipeline = ({
     </ol>
   </figure>
 );
+
+const mutedStyles = css({ color: "muted" });
+const proofStyles = css({
+  display: "grid",
+  gap: 4,
+  minInlineSize: 0,
+  scrollMarginBlockStart: 20,
+});
+const proofTitleStyles = css({
+  fontFamily: "display",
+  fontSize: { base: "2xl", md: "3xl" },
+  fontWeight: "bold",
+});
 
 const pairStyles = css({
   display: "grid",

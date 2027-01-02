@@ -58,6 +58,14 @@ describe("Compositor", () => {
 });
 
 describe("Lighter", () => {
+  test("backs its claims with every number, where the Benchmarks links land", () => {
+    const { container } = render(<Lighter night={NIGHT} />);
+
+    expect(
+      container.querySelector("#benchmarks")?.querySelector("table"),
+    ).toHaveTextContent(NIGHT.measures.restMemory.label);
+  });
+
   test("claims how much faster a browser opens when the night shows it", () => {
     render(<Lighter night={withDomicile("browserLaunch", 1.1)} />);
 

@@ -49,7 +49,7 @@ export const CHAPTERS: readonly {
     title: "Tricks",
   },
   {
-    render: (where) => <Try heading={headingIn(where)} night={NIGHT} />,
+    render: (where) => <Try heading={headingIn(where)} />,
     slug: "try",
     title: "Try it",
   },
