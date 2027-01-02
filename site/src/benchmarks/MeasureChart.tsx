@@ -19,7 +19,7 @@ export const MeasureChart = ({ table }: { table: Table }) => {
       <figcaption>
         <h3 className={titleStyles}>{table.title}</h3>
         {table.note === "" ? undefined : (
-          <p className={noteStyles}>{table.note}</p>
+          <p className={noteStyles}>{noteParts(table.note)}</p>
         )}
       </figcaption>
       <div className={panelsStyles}>
@@ -82,6 +82,14 @@ const MeasureRow = ({
 
 const chartStyles = css({ margin: 0, marginBlockStart: 7 });
 const titleStyles = css({ fontSize: "lg", fontWeight: "semibold" });
+/** A note's `code` spans as code, the rest as text. */
+const noteParts = (note: string) =>
+  note
+    .split("`")
+    .map((part, index) =>
+      index % 2 === 1 ? <code key={part}>{part}</code> : part,
+    );
+
 const noteStyles = css({
   color: "muted",
   fontSize: "sm",

@@ -22,6 +22,17 @@ test("no note carries another table's Markdown", () => {
   expect(notes.filter((note) => /^#|\n|\|/.test(note))).toEqual([]);
 });
 
+test("every note's code spans are closed and named once", () => {
+  const notes = NIGHT_TABLES.tables.map(({ note }) => note.split("`"));
+
+  expect(notes.filter((parts) => parts.length % 2 === 0)).toEqual([]);
+  expect(
+    notes
+      .map((parts) => parts.filter((_, index) => index % 2 === 1))
+      .filter((spans) => new Set(spans).size !== spans.length),
+  ).toEqual([]);
+});
+
 test("refuses a row it can't read", () => {
   expect(() => rowOf(["kde", "rest", 1, 1, 1, "s", ""])).toThrow();
   expect(() => rowOf(["sway", "rest", "1", 1, 1, "s", ""])).toThrow();
