@@ -20,6 +20,20 @@ const NOTES = {
   id: "app:notes",
 };
 
+/** A floating window across both monitors. */
+const ACROSS = {
+  appId: "across",
+  depth: 8,
+  frame: { height: 400, width: 400, x: 800, y: 400 },
+  id: "app:across",
+};
+
+/** Two monitors side by side, the right one smaller and lower. */
+const SCREENS = {
+  "DP-1": { height: 1080, width: 1000, x: 0, y: 0 },
+  "eDP-1": { height: 600, width: 800, x: 1000, y: 480 },
+};
+
 const transitionEnd = (element: Element, propertyName: string) => {
   // happy-dom's `TransitionEvent` drops `propertyName`.
   const event = new Event("transitionend", { bubbles: true });
@@ -50,8 +64,9 @@ const seats = (
       onAnswer={onAnswer}
       onGiveBack={onGiveBack}
       onStop={onStop}
+      screens={SCREENS}
       seats={list}
-      windows={[NOTES, REPORT]}
+      windows={[NOTES, REPORT, ACROSS]}
     />,
   );
 
@@ -65,6 +80,32 @@ describe("AgentSeats", () => {
     expect(pointer?.textContent).toBe("Claude Code");
     expect(pointer?.style.insetInlineStart).toBe("600px");
     expect(pointer?.style.insetBlockStart).toBe("100px");
+  });
+
+  it("keeps the agent's pointer on the monitor it points at", () => {
+    const { container } = seats([
+      seat({ holds: ["across"], pointer: { x: 1000, y: 600 } }),
+    ]);
+
+    const pointer = container.querySelector<HTMLElement>(
+      "[data-agent-pointer]",
+    );
+    expect(pointer?.style.insetInlineStart).toBe("0px");
+    expect(pointer?.style.insetBlockStart).toBe("120px");
+    const monitor = pointer?.parentElement;
+    expect(monitor?.className).toContain(css({ overflow: "clip" }));
+    expect(monitor?.style.insetInlineStart).toBe("1000px");
+    expect(monitor?.style.insetBlockStart).toBe("480px");
+    expect(monitor?.style.inlineSize).toBe("800px");
+    expect(monitor?.style.blockSize).toBe("600px");
+  });
+
+  it("hides the agent's pointer where no monitor is", () => {
+    const { container } = seats([
+      seat({ holds: ["across"], pointer: { x: 1100, y: 470 } }),
+    ]);
+
+    expect(container.querySelector("[data-agent-pointer]")).toBeNull();
   });
 
   it("grays the agent's arrow and name over a window the user took", () => {
@@ -135,6 +176,7 @@ describe("AgentSeats", () => {
         onAnswer={() => undefined}
         onGiveBack={() => undefined}
         onStop={() => undefined}
+        screens={SCREENS}
         seats={[seat()]}
         windows={[NOTES, REPORT]}
       />,

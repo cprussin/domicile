@@ -123,7 +123,8 @@ Workspaces belong to the desktop, and screens show them, as in sway:
 - **Agents' windows stand out too** (`WindowMarks.tsx`, `AgentSeats.tsx`). A
   window an agent's seat holds gets a violet ring and the agent's name on its
   top edge, with **Take over** (`seats.takeOver`) and **Stop**; its pointer,
-  named, shows while it is over one of them. A shared one has both rings, red
+  named, shows while it is over one of them, on one monitor only: near an edge
+  its name flips to the arrow's other side. A shared one has both rings, red
   inside, and both tags. A window the user
   took from an agent gets an amber ring and a "You're using this window"
   banner under its title bar, whose **Give back** calls `seats.giveBack`.

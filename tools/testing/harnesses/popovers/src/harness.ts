@@ -10,10 +10,12 @@
 // change height, and fails one that cuts off text or whose contents run over
 // its footer or edge on the way. Then draws an address bar in small windows, and
 // fails one that cuts off its site, and the banner on a window taken from an
-// agent, and fails one whose buttons leave the window or outsize its words.
+// agent, and fails one whose buttons leave the window or outsize its words. Then
+// draws an agent's pointer near monitors' edges, and fails one whose name leaves
+// its monitor.
 // See the package README.
 //
-//   bun src/harness.ts [--chromium <path>] [<crowd, dialog, bar or banner>...]
+//   bun src/harness.ts [--chromium <path>] [<crowd, dialog, bar, banner or pointer>...]
 
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -26,6 +28,8 @@ import {
 } from "@domicile-desktop/test-harness-stories/harness";
 import type { Browser, Locator, Page } from "playwright";
 
+import type { AgentPointer } from "./agent-pointers";
+import { AGENT_POINTERS, MONITORS } from "./agent-pointers";
 import type { WindowBanner } from "./banners";
 import { BANNERS } from "./banners";
 import type { Crowd } from "./crowd";
@@ -90,7 +94,7 @@ const main = async () => {
 /** Playwright's flag hiding scrollbars, left out so the harness sees them. */
 const SHOWN = ["--hide-scrollbars"];
 
-/** A crowd, dialog, bar or banner, and how its verdict is reached. */
+/** A crowd, dialog, bar, banner or pointer, and how its verdict is reached. */
 type Scene = {
   check: (browser: Browser, storybook: URL) => Promise<boolean>;
   id: string;
@@ -117,11 +121,21 @@ const SCENES: readonly Scene[] = [
       checkedBanner(browser, bannerUrl(storybook, banner), banner),
     id: banner.id,
   })),
+  ...AGENT_POINTERS.map((pointer) => ({
+    check: (browser: Browser, storybook: URL) =>
+      checkedPointer(browser, pointerUrl(storybook, pointer), pointer),
+    id: pointer.id,
+  })),
 ];
 
-/** The crowd, dialog, bar or banner with `id`. Throws on one the harness does not know. */
+/** The crowd, dialog, bar, banner or pointer with `id`. Throws on one the harness does not know. */
 const sceneNamed = (id: string): Scene =>
-  named("test-harness-popovers", "crowd, dialog, bar or banner", SCENES, id);
+  named(
+    "test-harness-popovers",
+    "crowd, dialog, bar, banner or pointer",
+    SCENES,
+    id,
+  );
 
 /** The story drawing `crowd`, alone in its frame. */
 const crowdUrl = (storybook: URL, crowd: Crowd): string =>
@@ -184,6 +198,52 @@ const bannerProblems = async (band: Locator): Promise<readonly string[]> => {
     }),
   );
   return problems.flat();
+};
+
+/** The story drawing `pointer`, alone in its frame. */
+const pointerUrl = (storybook: URL, pointer: AgentPointer): string =>
+  storyUrl(storybook, "agent-pointer--pointing", `pointer:${pointer.id}`);
+
+/** Draws `pointer` at `url` and prints whether its name stays on its monitor. */
+const checkedPointer = async (
+  browser: Browser,
+  url: string,
+  pointer: AgentPointer,
+): Promise<boolean> => {
+  const page = await browser.newPage({ viewport: DESK });
+  await page.goto(url);
+  const name = page.getByText(pointer.agent);
+  await name.waitFor();
+  const box = await boxOf(name);
+  await page.close();
+  return verdict(
+    pointer.id,
+    pointerProblems(box, pointer),
+    `keeps its name on the ${pointer.on} monitor`,
+  );
+};
+
+/** How a name drawn at `box` leaves `pointer`'s monitor or covers its tip. */
+const pointerProblems = (
+  box: Box,
+  { at, on }: AgentPointer,
+): readonly string[] => {
+  const monitor = MONITORS[on];
+  const over = Math.max(
+    monitor.x - box.x,
+    monitor.y - box.y,
+    box.x + box.width - (monitor.x + monitor.width),
+    box.y + box.height - (monitor.y + monitor.height),
+  );
+  const covers =
+    at.x > box.x &&
+    at.x < box.x + box.width &&
+    at.y > box.y &&
+    at.y < box.y + box.height;
+  return [
+    ...(over > 0 ? [`its name runs ${px(over)} off its monitor`] : []),
+    ...(covers ? ["its name covers where it points"] : []),
+  ];
 };
 
 /** The size of the text in `locator`, in pixels. */
