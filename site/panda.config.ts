@@ -15,6 +15,12 @@ export default defineConfig(
     theme: {
       extend: {
         keyframes: {
+          // The shield on the privacy chapter's awful website, asking.
+          nudge: {
+            "0%, 80%, 100%": { transform: "none" },
+            "86%, 94%": { transform: "rotate(-3deg) scale(1.06)" },
+            "90%": { transform: "rotate(3deg) scale(1.06)" },
+          },
           // A panel dropping from the homepage desk's bar.
           panelIn: {
             "0%": { opacity: "0", transform: "translateY(-6px) scale(0.97)" },
