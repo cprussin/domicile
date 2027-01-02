@@ -216,6 +216,8 @@ const ghost = {
 
 const styles = cva({
   base: {
+    // An icon keeps its size where the button is too narrow for its label.
+    "& > svg": { flexShrink: 0 },
     animation: {
       _loading:
         "pulse {durations.pulse} {easings.in-out} infinite {durations.slow}",

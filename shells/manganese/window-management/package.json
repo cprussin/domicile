@@ -33,6 +33,7 @@
     "bun": ">=1.4.2"
   },
   "exports": {
+    "./AgentSeats": "./src/AgentSeats.tsx",
     "./agent-workspaces": "./src/agent-workspaces.ts",
     "./client-icons": "./src/client-icons.ts",
     "./direction": "./src/direction.ts",

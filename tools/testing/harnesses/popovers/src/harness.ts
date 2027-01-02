@@ -9,10 +9,11 @@
 // error, such as a ResizeObserver loop. Then opens each dialog whose contents
 // change height, and fails one that cuts off text or whose contents run over
 // its footer or edge on the way. Then draws an address bar in small windows, and
-// fails one that cuts off its site.
+// fails one that cuts off its site, and the banner on a window taken from an
+// agent, and fails one whose buttons leave the window or outsize its words.
 // See the package README.
 //
-//   bun src/harness.ts [--chromium <path>] [<crowd, dialog or bar>...]
+//   bun src/harness.ts [--chromium <path>] [<crowd, dialog, bar or banner>...]
 
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -25,6 +26,8 @@ import {
 } from "@domicile-desktop/test-harness-stories/harness";
 import type { Browser, Locator, Page } from "playwright";
 
+import type { WindowBanner } from "./banners";
+import { BANNERS } from "./banners";
 import type { Crowd } from "./crowd";
 import { CROWDS } from "./crowds";
 import { dialogProblems } from "./dialog-problems";
@@ -87,7 +90,7 @@ const main = async () => {
 /** Playwright's flag hiding scrollbars, left out so the harness sees them. */
 const SHOWN = ["--hide-scrollbars"];
 
-/** A crowd, dialog or bar, and how its verdict is reached. */
+/** A crowd, dialog, bar or banner, and how its verdict is reached. */
 type Scene = {
   check: (browser: Browser, storybook: URL) => Promise<boolean>;
   id: string;
@@ -109,11 +112,16 @@ const SCENES: readonly Scene[] = [
       checkedBar(browser, barUrl(storybook, bar), bar),
     id: bar.id,
   })),
+  ...BANNERS.map((banner) => ({
+    check: (browser: Browser, storybook: URL) =>
+      checkedBanner(browser, bannerUrl(storybook, banner), banner),
+    id: banner.id,
+  })),
 ];
 
-/** The crowd, dialog or bar with `id`. Throws on one the harness does not know. */
+/** The crowd, dialog, bar or banner with `id`. Throws on one the harness does not know. */
 const sceneNamed = (id: string): Scene =>
-  named("test-harness-popovers", "crowd, dialog or bar", SCENES, id);
+  named("test-harness-popovers", "crowd, dialog, bar or banner", SCENES, id);
 
 /** The story drawing `crowd`, alone in its frame. */
 const crowdUrl = (storybook: URL, crowd: Crowd): string =>
@@ -129,6 +137,59 @@ const barUrl = (storybook: URL, bar: NarrowBar): string =>
     storybook,
     "address-bar--narrow",
     `width:${bar.width};asking:!${bar.asking}`,
+  );
+
+/** The story drawing `banner`, alone in its frame. */
+const bannerUrl = (storybook: URL, banner: WindowBanner): string =>
+  storyUrl(storybook, "window-banner--taken", `banner:${banner.id}`);
+
+/** Draws `banner` at `url` and prints whether its buttons fit it. */
+const checkedBanner = async (
+  browser: Browser,
+  url: string,
+  banner: WindowBanner,
+): Promise<boolean> => {
+  const page = await browser.newPage({ viewport: SCREEN });
+  await page.goto(url);
+  const band = page.getByRole("status");
+  await band.waitFor();
+  await settled(page);
+  const problems = await bannerProblems(band);
+  await page.close();
+  return verdict(
+    banner.id,
+    problems,
+    `holds its buttons, no larger than its words, in a window ${px(banner.width)} wide`,
+  );
+};
+
+/** What of `band`'s buttons runs out of it or outsizes its words. */
+const bannerProblems = async (band: Locator): Promise<readonly string[]> => {
+  const around = await boxOf(band);
+  const words = await textSizeOf(band);
+  const buttons = await band.getByRole("button").all();
+  const problems = await Promise.all(
+    buttons.map(async (button) => {
+      const name = await button.innerText();
+      const box = await boxOf(button);
+      const size = await textSizeOf(button);
+      // A pixel over is rounding.
+      const over = box.x + box.width - (around.x + around.width);
+      return [
+        ...(over > 1 ? [`"${name}" runs ${px(over)} out of the window`] : []),
+        ...(size > words
+          ? [`"${name}" is in ${px(size)} text beside ${px(words)} words`]
+          : []),
+      ];
+    }),
+  );
+  return problems.flat();
+};
+
+/** The size of the text in `locator`, in pixels. */
+const textSizeOf = (locator: Locator): Promise<number> =>
+  locator.evaluate((element) =>
+    Number.parseFloat(getComputedStyle(element).fontSize),
   );
 
 /**
