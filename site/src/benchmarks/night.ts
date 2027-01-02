@@ -18,6 +18,15 @@ export type Night = {
     readonly restMemory: Measure;
     readonly busyMemory: Measure;
   };
+  /**
+   * Memory on the way from `restMemory` to `busyMemory`: with the browser's
+   * pages open, then with Slack too. Every night since 2026-12-31 has both;
+   * without them the site can't say how the saving grows.
+   */
+  readonly memoryOnTheWay?: {
+    readonly browser: Measure;
+    readonly browserAndSlack: Measure;
+  };
 };
 
 export const NIGHT: Night = {
@@ -87,6 +96,30 @@ export const NIGHT: Night = {
         hyprland: undefined,
         plasma: { max: 2.62, median: 2.42, min: 2.37 },
         sway: { max: 2.54, median: 2.52, min: 2.52 },
+      },
+    },
+  },
+  memoryOnTheWay: {
+    browser: {
+      label: "Memory with a browser open",
+      unit: "MiB",
+      values: {
+        domicile: { max: 877, median: 874, min: 866 },
+        gnome: { max: 1127, median: 1124, min: 1114 },
+        hyprland: { max: 918, median: 917, min: 909 },
+        plasma: { max: 1253, median: 1241, min: 1239 },
+        sway: { max: 870, median: 862, min: 854 },
+      },
+    },
+    browserAndSlack: {
+      label: "Memory with a browser and Slack open",
+      unit: "MiB",
+      values: {
+        domicile: { max: 1282, median: 1258, min: 1249 },
+        gnome: { max: 1580, median: 1578, min: 1567 },
+        hyprland: undefined,
+        plasma: { max: 1705, median: 1678, min: 1670 },
+        sway: { max: 1331, median: 1329, min: 1319 },
       },
     },
   },

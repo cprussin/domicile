@@ -43,6 +43,31 @@ export const clearWin = (measure: Measure): number | undefined => {
     : undefined;
 };
 
+/** The other desktop with the lowest median. */
+export const lightestOther = ({
+  values,
+}: Measure): Exclude<Desktop, "domicile"> => {
+  const medians = (["gnome", "hyprland", "plasma", "sway"] as const).map(
+    (id) => ({ id, median: values[id]?.median ?? Number.POSITIVE_INFINITY }),
+  );
+  return medians.reduce((best, next) =>
+    next.median < best.median ? next : best,
+  ).id;
+};
+
+/** Whether Domicile's runs and `other`'s overlap: neither is clearly ahead. */
+export const breaksEven = (
+  { values }: Measure,
+  other: Exclude<Desktop, "domicile">,
+): boolean => {
+  const range = values[other];
+  return (
+    range !== undefined &&
+    values.domicile.min <= range.max &&
+    range.min <= values.domicile.max
+  );
+};
+
 /** `factor` as a claim, rounded down to a tenth: "2×", "1.7×". */
 export const timesBetter = (factor: number): string =>
   `${(Math.floor(factor * 10) / 10).toString()}×`;

@@ -1,5 +1,5 @@
 import { css } from "../../styled-system/css";
-import { browserClaim, memoryClaim } from "../benchmarks/claims";
+import { browserClaim, memoryClaim, memoryTrend } from "../benchmarks/claims";
 import { MeasureBars } from "../benchmarks/MeasureBars";
 import { ProofTable } from "../benchmarks/ProofTable";
 import type { ChapterProps } from "./Chapter";
@@ -14,7 +14,8 @@ const METHOD =
  */
 export const Lighter = ({ night, heading }: ChapterProps) => {
   const fast = browserClaim(night.measures.browserLaunch);
-  const light = memoryClaim(night.measures.busyMemory);
+  const trend = memoryTrend(night);
+  const light = trend?.claim ?? memoryClaim(night.measures.busyMemory);
   return (
     <Chapter
       heading={heading}
@@ -47,6 +48,9 @@ export const Lighter = ({ night, heading }: ChapterProps) => {
       />
       {light === undefined ? undefined : (
         <Callout preliminary={night.preliminary}>{light}</Callout>
+      )}
+      {trend === undefined ? undefined : (
+        <p className={mutedStyles}>{trend.steps}</p>
       )}
       <MeasureBars
         measure={night.measures.busyMemory}
