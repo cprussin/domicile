@@ -148,6 +148,13 @@ export const sitePrivacySchema = z.object({
   site: z.string(),
 });
 
+/** An Electron app installed on the computer. */
+export const installedElectronAppSchema = z.object({
+  can_run: z.boolean(),
+  ids: z.array(z.string()),
+  name: z.string(),
+});
+
 /** One camera or microphone. */
 export const mediaDeviceSchema = z.object({
   id: z.string(),
@@ -502,6 +509,10 @@ export const appReplySchema = z.union([
   z.object({
     ids: z.array(z.string()),
     type: z.literal("config_extensions"),
+  }),
+  z.object({
+    apps: z.array(installedElectronAppSchema),
+    type: z.literal("electron_apps"),
   }),
   mediaDevicesSchema.extend(
     z.object({

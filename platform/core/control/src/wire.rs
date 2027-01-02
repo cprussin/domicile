@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
 use crate::desk_keys::DeskKeys;
+use crate::electron_apps::InstalledElectronApp;
 use crate::engine_flags::{EngineFlags, FlagChoice};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
@@ -143,6 +144,9 @@ pub enum Request {
     /// Report the ids of the extensions the config installed, which only the
     /// config uninstalls.
     ConfigExtensions,
+    /// Report the Electron apps installed, whether or not they run on the
+    /// engine. Asked by `domicile-app-host` for Settings.
+    ElectronApps,
     /// Report the engine's cameras and microphones, most preferred first.
     MediaDevices,
     /// Give this device to sites that ask for a `kind` without naming one.
@@ -550,6 +554,9 @@ pub enum Response {
 
     /// Answers `config_extensions`.
     ConfigExtensions { ids: Vec<String> },
+
+    /// Answers `electron_apps`, by name.
+    ElectronApps { apps: Vec<InstalledElectronApp> },
 
     /// Answers `media_devices`.
     MediaDevices(MediaDevices),

@@ -354,6 +354,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     uninstall_extension: &|_| {
                         panic!("a question about this desktop reaches no engine")
                     },
+                    electron_apps: &|| panic!("a question about this desktop lists no apps"),
                     config_extensions: &|| {
                         panic!("a question about this desktop reaches no engine")
                     },

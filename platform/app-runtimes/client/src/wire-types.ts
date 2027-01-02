@@ -76,6 +76,9 @@ export type AppRequest =
       type: "config_extensions";
     }
   | {
+      type: "electron_apps";
+    }
+  | {
       type: "choose_folder";
     }
   | {

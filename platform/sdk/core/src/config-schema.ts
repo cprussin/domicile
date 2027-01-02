@@ -254,11 +254,13 @@ export const displayPlacementSchema = z.strictObject({
 });
 
 /**
- * Installed Electron apps that run on the desktop's engine instead of the
- * Electron they ship. See `docs/architecture/ELECTRON-APPS.md`.
+ * Which installed Electron apps run on the desktop's engine instead of the
+ * Electron they ship: every one found, except those the engine can't run.
+ * See `docs/architecture/ELECTRON-APPS.md`.
  */
 export const electronConfigSchema = z.strictObject({
   apps: z.array(z.string()).prefault([]),
+  except: z.array(z.string()).prefault([]),
 });
 
 /** [`SiteAccess`] other than a list of hosts. */
@@ -660,7 +662,7 @@ export const configSchema = z.strictObject({
       "https://github.com/cprussin/domicile-builds/releases/download/ublock-origin-resources-1.77.4/resources.json#sha256=17e4aeda8b883a862d33b420025c7358f6e30f91f372a10f75514c67b07489e1",
     sites: {},
   }),
-  electron: electronConfigSchema.prefault({ apps: [] }),
+  electron: electronConfigSchema.prefault({ apps: [], except: [] }),
   extensions: extensionsConfigSchema.prefault({
     settings: {},
     unpacked: [],

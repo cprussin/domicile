@@ -89,6 +89,7 @@ use domicile_launch::heard::Heard;
 use domicile_launch::help::{command_help, error, overview, version_lines, with_usage};
 use domicile_launch::idle_inhibit::{exit_code, inhibit_idle};
 use domicile_launch::install_app::{data_home, install_app, Fetched};
+use domicile_launch::installed_electron_apps;
 use domicile_launch::kept_lock::KeptLock;
 use domicile_launch::last_config::{last_config, passed_over};
 use domicile_launch::launcher_log;
@@ -104,6 +105,7 @@ use domicile_launch::notification;
 use domicile_launch::open::{
     app_opening, check_own_app, claimable, opener, opening, AppOpening, Opening, OwnApp, Places,
 };
+use domicile_launch::own_electron::{keep_its_own, own_program};
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
 use domicile_launch::power::{confirmed, Power, Program};
@@ -147,6 +149,7 @@ use domicile_protocol::{
     ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::{domicile_state, setup_pending};
+use domicile_xdg::whole_file;
 
 /// How long each startup milestone may take. A debug build on a loaded
 /// machine takes seconds.
@@ -696,7 +699,8 @@ const WRAPPERS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Runs the installed Electron app `target` on the engine, through
 /// `electron-host`; see `domicile_launch::electron_app`. An app the engine
 /// can't run doesn't open: a notification says why, as it does for a host
-/// that fails or crashes.
+/// that fails or crashes, and offers the app's own Electron; see
+/// [`app_failed`].
 fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String> {
     let applications: Vec<PathBuf> = Places::of_this_process()
         .data_dirs
@@ -720,7 +724,16 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
                     (entry.name, entry.icon)
                 }
             };
-            notify_of_app(target, &icon, &format!("{name} couldn't open"), &why);
+            app_failed(
+                &Failed {
+                    target: target.to_string(),
+                    name: name.clone(),
+                    icon,
+                    own: command.to_vec(),
+                },
+                &format!("{name} couldn't open"),
+                &why,
+            );
             return Err(why);
         }
     };
@@ -730,8 +743,14 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
         target.to_string()
     });
     let icon = app_icon(target, &app.resources, &applications);
+    let failed = Failed {
+        target: target.to_string(),
+        name: name.clone(),
+        icon: icon.clone(),
+        own: app.command.clone().unwrap_or_default(),
+    };
     let couldnt_open = |why: String| {
-        notify_of_app(target, &icon, &format!("{name} couldn't open"), &why);
+        app_failed(&failed, &format!("{name} couldn't open"), &why);
         why
     };
     let env = process_env;
@@ -776,13 +795,101 @@ fn electron_opened(target: &str, command: &[String]) -> Result<ExitCode, String>
         .map_err(|why| couldnt_open(format!("cannot open its output: {why}")))?;
     let ran = electron_host_run::run(&mut run, out, on_journal)
         .map_err(|why| couldnt_open(format!("cannot run {}: {why}", host.display())))?;
-    if let Some((summary, body)) = failure(&name, ran.status, ran.reason.as_deref()) {
-        notify_of_app(target, &icon, &summary, &body);
-    }
+    // Beside what follows: it waits for the user, and what the host left
+    // running blocks once nobody reads what it writes.
+    let told = failure(&name, ran.status, ran.reason.as_deref()).map(|(summary, body)| {
+        let failed = failed.clone();
+        std::thread::spawn(move || app_failed(&failed, &summary, &body))
+    });
     let status = ran.status;
     ran.pass_on_the_rest(|why| notify_of_app(target, &icon, &format!("{name} couldn't open"), why))
         .map_err(|why| format!("cannot pass on what {target} writes: {why}"))?;
+    if let Some(told) = told {
+        told.join().expect("telling of a failure doesn't panic");
+    }
     Ok(ExitCode::from(exit_code(status)))
+}
+
+/// An Electron app the engine didn't run.
+#[derive(Clone)]
+struct Failed {
+    /// What the user opened: a desktop file id, or a path.
+    target: String,
+    name: String,
+    icon: String,
+    /// The app's own command, or empty for one named by its path alone.
+    own: Vec<String>,
+}
+
+/// Shows the notification `summary` and `body` about `app`. Its button keeps
+/// the app on its own Electron from now on, and starts it there. An app
+/// started from a terminal or by a path gets no button: the first waits for
+/// its command to end, and no config names the second.
+fn app_failed(app: &Failed, summary: &str, body: &str) {
+    if app.target.contains('/') || app.own.is_empty() || std::io::stderr().is_terminal() {
+        notify_of_app(&app.target, &app.icon, summary, body);
+        return;
+    }
+    let pressed = notification::session_bus().and_then(|bus| {
+        notification::notify_with_button(&bus, &app.icon, summary, body, "Use its own browser")
+    });
+    match pressed {
+        Ok(false) => {}
+        Ok(true) => {
+            if let Err(why) = start_on_its_own(app) {
+                eprintln!("domicile: {} on its own Electron: {why}", app.target);
+                notify_of_app(
+                    &app.target,
+                    &app.icon,
+                    &format!("{} couldn't open", app.name),
+                    &why,
+                );
+            }
+        }
+        Err(why) => eprintln!(
+            "domicile: cannot say \"{summary}\" of {}: {why}",
+            app.target
+        ),
+    }
+}
+
+/// Keeps `app` on its own Electron, and has the desktop start it there.
+fn start_on_its_own(app: &Failed) -> Result<(), String> {
+    let socket = this_desktop().map_err(|why| why.to_string())?;
+    let ask_it = |request: &Request| {
+        // Longer than the supervisor waits for the compositor to start it.
+        ask(&socket, request, Some(3 * ANSWER_WITHIN)).map_err(|why| why.to_string())
+    };
+    let id = match app.target.ends_with(".desktop") {
+        true => app.target.clone(),
+        false => format!("{}.desktop", app.target),
+    };
+    if let Err(why) = keep_its_own(&id, &ask_it, &|path, text| {
+        whole_file::write(path, text.as_bytes())
+    }) {
+        // It still opens this once.
+        notify_of_app(
+            &app.target,
+            &app.icon,
+            &format!("Your choice for {} wasn't saved", app.name),
+            &why,
+        );
+    }
+    let path: Vec<PathBuf> = process_env("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .collect();
+    let program = own_program(&app.own[0], &path)
+        .ok_or_else(|| format!("cannot find {} on PATH", app.own[0]))?;
+    let mut command = app.own.clone();
+    command[0] = program.display().to_string();
+    match ask_it(&Request::Launch {
+        command,
+        agent: None,
+    })? {
+        Response::Refused { why } => Err(why),
+        _ => Ok(()),
+    }
 }
 
 /// Shows the notification `summary` and `body` about the app `target`, drawn
@@ -1474,6 +1581,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::Stored
         | Response::Uninstalled
         | Response::ConfigExtensions { .. }
+        | Response::ElectronApps { .. }
         | Response::MediaDevices(_)
         | Response::Extensions { .. }
         | Response::BrowserProfiles(_)
@@ -3603,6 +3711,7 @@ fn answer_a_command(
                     config_extensions: &|| {
                         config_extensions(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },
+                    electron_apps: &installed_electron_apps::of_this_process,
                     media_devices: &|| {
                         media_devices(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },

@@ -557,7 +557,9 @@ const PageContent = ({
         />
       ));
     case PageId.Apps:
-      return configPage(AppsPage);
+      return configPageOf((ready) => (
+        <AppsPage {...withOptions(ready)} host={host} />
+      ));
     case PageId.Shell:
       return configPageOf((ready) => (
         <ShellPage {...opened} declared={declared} editor={ready} />

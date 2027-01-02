@@ -73,9 +73,9 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     words: "sleep idle password",
   },
   [PageId.Apps]: {
-    sections: [["files"], ["lockdown"]],
+    sections: [["files"], ["electron"], ["lockdown"]],
     title: "Apps",
-    words: "launcher startup autostart",
+    words: "launcher startup autostart electron",
   },
   [PageId.Profiles]: {
     sections: [],

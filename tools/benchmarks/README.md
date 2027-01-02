@@ -40,13 +40,12 @@ are off and Domicile's file index covers nothing (`files.omit`), as sway and Hyp
 have none. No desktop looks for TVs to cast to: Domicile's Miracast
 (Avahi, its port and its service) is off, and Google Cast is off in every
 browser by policy, since Domicile's bar would otherwise look for TVs from
-login. Domicile's config changes these of its defaults: `electron.apps`,
+login. Domicile's config changes these of its defaults:
 `files.omit`, the theme, the clock's seconds, wallpaper rotation, the night
 light, the browser's ad and tracker, cookie-banner and scriptlet lists, and five of the
 default profile's protections (see "Browser protections" below).
-Slack and VSCodium run on its engine
-(`electron.apps`), which a Domicile user turns on with that one config
-line: by default they would run on their own Electron, as elsewhere. Its
+Slack and VSCodium run on its engine, as they do by default; its config names
+them in `electron.apps` too, which changes nothing. Its
 browser's protections and lists are off (see "Browser protections" below),
 so its pages load what stock Chromium's load. Its theme is light, as every other desktop's is by default:
 Domicile's default is dark, and pages follow it (`prefers-color-scheme`),

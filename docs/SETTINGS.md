@@ -74,7 +74,8 @@ not in the Extensions page or any extension list.
   device still gets that device. Manganese's address bar site permissions panel picks
   the same device.
 - **Apps:** the commands run at startup, what the launcher's file search leaves
-  out, and what apps are asked not to do (`lockdown`), where a switch that is
+  out, which Electron apps run on the desktop's engine (`electron`; absent
+  with none installed), and what apps are asked not to do (`lockdown`), where a switch that is
   off asks them not to.
 - **Advanced, Help with a problem:** **Detailed logging**, which is
   `domicile set-log-level debug` until it is turned off or the desktop
@@ -230,6 +231,8 @@ and Advanced has **Run setup again**.
 - **Skip:** every screen has it. Answers given so far stay.
 - **History still coming over:** at a first login, setup closes once the import
   is done, and stays open to say why one failed.
+- **Signing in again:** the welcome names the installed Electron apps that run
+  on the desktop's engine, which start there with nothing saved.
 - **A config Settings can't write** gets no questions: setup says the config
   sets the desktop up already.
 - **The tour:** where the shell lists a `tour` command
@@ -250,7 +253,8 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                      site_data,                     config_extensions,
                                                                      engine_flags,
                                                                      monitors,
-                                                                     desk_keys
+                                                                     desk_keys,
+                                                                     electron_apps
                                                                                                     extensions,
                                                                                                     set_extension_enabled,
                                                                                                     browser_profiles,
@@ -291,6 +295,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons`, and pointer themes where the engine looks: in `XCURSOR_PATH` alone when it is set, else in the same folders and `~/.icons` (`domicile_xdg::icon_theme::installed`, `domicile_xdg::data_dirs::cursor_dirs`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
+| Electron apps | The host's `electron_apps` asks `domicile`, which looks through the desktop entries (`domicile_launch::installed_electron_apps`) for each app's ids, name and whether the engine is known to run it. A switch writes `electron`. |
 | Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
 | Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. The host follows the compositor's `displays` watch topic, so the page asks again when a monitor is plugged in. |
 | Shortcuts | The host's `desk_keys` asks `domicile`, which asks the compositor `which_shell_bindings`, `which_shell_commands` and `which_global_shortcuts`. It describes each binding by the shell command usage closest to it and names apps by their desktop entries (`domicile_launch::desk_keys`). The app adds the engine's `extensions` and finds the clashes (`desk-keys.ts`). |

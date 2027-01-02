@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use domicile_config::AdBlocking;
 use domicile_control::desk_keys::{DeskKeys, ShellKey};
+use domicile_control::electron_apps::InstalledElectronApp;
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
@@ -1385,6 +1386,25 @@ fn a_desktop_told_to_uninstall_an_extension_tells_the_engine() {
 }
 
 #[test]
+fn a_desktop_lists_the_electron_apps_installed() {
+    let slack = InstalledElectronApp {
+        ids: vec!["slack.desktop".to_string()],
+        name: "Slack".to_string(),
+        can_run: true,
+    };
+    assert_eq!(
+        reply_to(
+            "{\"type\":\"electron_apps\"}",
+            &Desktop {
+                electron_apps: &|| vec![slack.clone()],
+                ..nothing_dialed()
+            }
+        ),
+        Response::ElectronApps { apps: vec![slack] }
+    );
+}
+
+#[test]
 fn a_desktop_asked_which_extensions_the_config_installed_asks_the_engine() {
     assert_eq!(
         reply_to(
@@ -1894,6 +1914,7 @@ fn nothing_dialed() -> Desktop<'static> {
         reset_engine_flags: &|| panic!("only reset_engine_flags resets them"),
         restart_engine: &|| panic!("only restart_engine restarts the engine"),
         config_extensions: &|| panic!("only config_extensions lists the config's extensions"),
+        electron_apps: &|| panic!("only electron_apps lists Electron apps"),
         delete_history: &|_| panic!("only delete_history deletes visits"),
         import_visits: &|_| panic!("only import_visits adds visits"),
         remove_imported_visits: &|| panic!("only remove_imported_visits removes them"),

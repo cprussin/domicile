@@ -22,6 +22,7 @@ use domicile_protocol::{ChromeMessage, HostMessage, Theme, WatchTopic};
 use smithay::reexports::calloop::channel::Sender;
 
 use crate::client_requests::ClientRequest;
+use crate::electron_apps::ElectronEntries;
 use crate::file_indexing::Offered;
 use crate::frame_report::{report, FrameTimings, FrameWindow, REPORT_EVERY};
 use crate::keyboard_place::KeyboardPlace;
@@ -119,6 +120,9 @@ pub struct ChromeHub {
     /// The pages listening for bells, shared by every connection's `System`.
     /// The writer thread sends to them; see [`Outbound::Bell`].
     pub bells: Bells,
+    /// The entries that run Electron apps on the engine; unset when the
+    /// command line named nowhere to write them.
+    pub electron_entries: OnceLock<ElectronEntries>,
     /// The virtual monitors pages add. See [`crate::virtual_monitors`].
     pub virtual_monitors: VirtualMonitors,
     /// The keymaps and the one the desktop types on, shared by every
@@ -228,6 +232,7 @@ impl ChromeHub {
             foreign_input_method: AtomicBool::new(false),
             window_requests: WindowRequests::default(),
             bells: Bells::default(),
+            electron_entries: OnceLock::new(),
             virtual_monitors: VirtualMonitors::default(),
             keymaps: Keymaps::default(),
             watchers: Watchers::default(),

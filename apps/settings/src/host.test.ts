@@ -407,6 +407,14 @@ describe(spawnedHost, () => {
       expect(await listed).toEqual([id]);
     });
 
+    it("lists the installed Electron apps", async () => {
+      const { asked, hosts } = await started((host) => host.electronApps());
+      expect(hosts[0]?.sent).toEqual([{ id: 1, type: "electron_apps" }]);
+      const apps = [{ can_run: true, ids: ["slack.desktop"], name: "Slack" }];
+      hosts[0]?.answer({ apps, id: 1, type: "electron_apps" });
+      expect(await asked).toEqual(apps);
+    });
+
     it("lists the installed extensions, with or without options pages", async () => {
       const { asked, hosts } = await started((host) => host.extensions());
       expect(hosts[0]?.sent).toEqual([{ id: 1, type: "extensions" }]);

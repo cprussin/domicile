@@ -1174,8 +1174,10 @@ fn scriptlets_are_an_https_address_with_a_whole_pin_or_an_absolute_path() {
 // ---- electron -------------------------------------------------------------
 
 #[test]
-fn a_desk_that_says_nothing_about_electron_runs_no_app_on_the_engine() {
-    assert!(Config::parse("{}").unwrap().electron.apps.is_empty());
+fn a_desk_that_says_nothing_about_electron_makes_no_exceptions() {
+    let electron = Config::parse("{}").unwrap().electron;
+    assert!(electron.apps.is_empty());
+    assert!(electron.except.is_empty());
 }
 
 #[test]
@@ -1185,6 +1187,17 @@ fn electron_apps_are_desktop_file_ids() {
         .electron
         .apps;
     assert_eq!(apps, ["slack.desktop", "element-desktop"]);
+}
+
+#[test]
+fn an_electron_exception_given_as_a_path_is_refused() {
+    assert!(Config::parse(r#"{ "electron": { "except": ["/opt/slack/slack"] } }"#).is_err());
+}
+
+#[test]
+fn an_electron_app_both_listed_and_excepted_is_refused() {
+    let both = r#"{ "electron": { "apps": ["a.desktop"], "except": ["a.desktop"] } }"#;
+    assert!(Config::parse(both).is_err());
 }
 
 #[test]

@@ -144,6 +144,10 @@ pub const KNOWN: &str = r#"{
   "trilium": [
     { "scheme": "trilium-app", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
   ],
+  "t3code": [
+    { "scheme": "t3code", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "t3code-dev", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
   "vesktop": [
     { "scheme": "vesktop", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
   ],

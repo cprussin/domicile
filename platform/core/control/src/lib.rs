@@ -8,6 +8,7 @@
 
 pub mod browser_profiles;
 pub mod desk_keys;
+pub mod electron_apps;
 pub mod engine_flags;
 pub mod extensions;
 pub mod framed_json;

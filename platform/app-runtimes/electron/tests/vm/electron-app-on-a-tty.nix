@@ -1,5 +1,5 @@
-# An installed Electron app runs on the desk's engine: `electron.apps`
-# lists its entry, so a link it handles starts it through
+# An installed Electron app runs on the desk's engine with nothing in the
+# config: the desk finds its entry, so a link it handles starts it through
 # `domicile open --electron`, its window is a page of the engine's
 # with no Electron running, and it costs less memory than the same
 # app on the Electron it ships. See docs/architecture/ELECTRON-APPS.md.

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use domicile_control::desk_keys::DeskKeys;
+use domicile_control::electron_apps::InstalledElectronApp;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
@@ -153,6 +154,12 @@ pub type UninstallExtension<'a> = &'a dyn Fn(&str) -> Result<(), String>;
 /// [`crate::command_socket::config_extensions`] in a desktop; a closure in
 /// tests.
 pub type ConfigExtensions<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
+
+/// Lists the Electron apps installed.
+///
+/// [`crate::installed_electron_apps::of_this_process`] in a desktop; a closure
+/// in tests.
+pub type ElectronApps<'a> = &'a dyn Fn() -> Vec<InstalledElectronApp>;
 
 /// Asks the engine for its cameras and microphones.
 ///
@@ -461,6 +468,7 @@ pub struct Desktop<'a> {
     pub load_unpacked: LoadUnpacked<'a>,
     pub uninstall_extension: UninstallExtension<'a>,
     pub config_extensions: ConfigExtensions<'a>,
+    pub electron_apps: ElectronApps<'a>,
     pub media_devices: ListMediaDevices<'a>,
     pub set_media_device: SetMediaDevice<'a>,
     pub extensions: ListExtensions<'a>,
@@ -729,6 +737,9 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         Ok(Request::ConfigExtensions) => to_line(&match (desktop.config_extensions)() {
             Ok(ids) => Response::ConfigExtensions { ids },
             Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::ElectronApps) => to_line(&Response::ElectronApps {
+            apps: (desktop.electron_apps)(),
         }),
         Ok(Request::MediaDevices) => to_line(&match (desktop.media_devices)() {
             Ok(devices) => Response::MediaDevices(devices),

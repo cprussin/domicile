@@ -415,11 +415,19 @@
     },
     "ElectronConfig": {
       "additionalProperties": false,
-      "description": "Installed Electron apps that run on the desktop's engine instead of the\nElectron they ship. See `docs/architecture/ELECTRON-APPS.md`.",
+      "description": "Which installed Electron apps run on the desktop's engine instead of the\nElectron they ship: every one found, except those the engine can't run.\nSee `docs/architecture/ELECTRON-APPS.md`.",
       "properties": {
         "apps": {
           "default": [],
-          "description": "Desktop file ids, as `slack.desktop`. Whatever starts one of these\nentries (the launcher, a link, a notification) runs it with\n`domicile open --electron`. An app the engine can't run doesn't open,\nand a notification says why.",
+          "description": "Apps that run on the engine though the desktop doesn't find them or\nknows them not to run, by desktop file id. One that can't run doesn't\nopen, and a notification says why.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "except": {
+          "default": [],
+          "description": "Apps that keep their own Electron, by desktop file id, as\n`slack.desktop`.",
           "items": {
             "type": "string"
           },
@@ -1265,7 +1273,8 @@
     "electron": {
       "$ref": "#/$defs/ElectronConfig",
       "default": {
-        "apps": []
+        "apps": [],
+        "except": []
       }
     },
     "extensions": {

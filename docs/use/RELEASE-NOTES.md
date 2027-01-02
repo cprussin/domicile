@@ -39,11 +39,17 @@ Once `domicile --version` says 1.4.0, remove the old key. Your computer trusts i
 - Fedora and openSUSE: `sudo rpm -e "$(rpm -qa gpg-pubkey | grep 9124bf64)"`
 - Arch: `sudo pacman-key --delete 8345E644B941AB344CF8A291562DB04A9124BF64`. If you use Domicile's repository rather than the AUR, have pacman check its package list too: `sudo sed -i '/^\[domicile\]$/a SigLevel = Required' /etc/pacman.conf`
 
+### Sign in to your Electron apps again
+
+Slack, Element, Signal and most other Electron apps run on the desktop's browser, which uses less memory. Each starts with nothing saved the first time, so you'll need to sign in to it again. To keep one as it was, switch it off in **Settings › Apps** before you open it: its own browser still has your sign-in.
+
+[Electron apps](ELECTRON-APPS.md)
+
 ### If you have your own config or scripts
 
 - **Keys:** Meta+C, Meta+M, Meta+T, Meta+Shift+C and Meta+Shift+T now do something, and so do Ctrl+L, Alt+D, Ctrl+Shift+A and Ctrl+Shift+C in browser windows. [Keys](KEYS.md)
 - **Password manager keys:** apps that use the same keys no longer get them, such as Ctrl+Shift+L in Visual Studio Code. [Passwords](PASSWORDS.md#set-up-a-password-manager)
-- **ChatGPT:** take it out of `electron.apps`, or it doesn't open. It no longer falls back to its own Chromium.
+- **Electron apps:** `electron.apps` isn't needed any more, as most apps run on the desktop's browser without it. Take ChatGPT out of it, or it doesn't open: it no longer falls back to its own Chromium.
 - **Wallpapers:** a wallpaper from a web address, other than a Commons photo, needs its site named in the `package.json` beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
 - **Scripts:** `domicile close-window` and `kill-window` take `--window <id>` instead of the id alone.
 - **Your own bar in `domicile.tsx`:** import `Agents` from `@domicile-desktop/manganese-bar-module-agents`. In items you wrote, `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`.
@@ -192,9 +198,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Electron apps
 
-For apps you [run on the desktop's browser](ELECTRON-APPS.md#turn-it-on):
+For apps [on the desktop's browser](ELECTRON-APPS.md):
 
-- An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. A crash says so too.
+- An app the desktop's browser can't run doesn't open, and a notification says why, instead of quietly starting on its own Chromium. **Use its own browser** there opens it on its own from then on. A crash says so too.
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
 - After you use an app's menu bar, what you type goes to the app again, instead of nowhere until you click in it.
 - Spelling suggestions, Cut, Copy and Paste, and find work.

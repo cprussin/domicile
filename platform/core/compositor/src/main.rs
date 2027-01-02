@@ -203,6 +203,7 @@ mod xdg_shell;
 
 use crate::accepting::{Accepting, Maker};
 use crate::dev_switches::dev_switch;
+use crate::electron_apps::ElectronEntries;
 use crate::engine_session::EngineSession;
 use crate::frame_callbacks::FrameCallbacks;
 use crate::frame_publishing::Upload;
@@ -437,9 +438,6 @@ struct DomicileCompositor {
     /// The clients this desktop launched, kept for the next compositor;
     /// see [`crate::launches`]. `None` when started without `--launches`.
     launched: Option<Arc<launches::Launches>>,
-    /// Where the entries that run `electron.apps` on the engine go; see
-    /// [`crate::electron_apps`]. `None` writes none.
-    electron_entries: Option<PathBuf>,
     /// Mapped toplevels, paired with the host-assigned app id (Wayland-thread only).
     toplevels: Vec<(String, ToplevelSurface)>,
     /// Where the page last said each window is, in desktop logical units
@@ -798,9 +796,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Every process started from here on is told it; see `desk_terminal`.
     domicile_xdg::desk_terminal::set(config.terminal.clone());
     // Before any client starts, so the launcher's first listing has them.
-    if let Some(out) = &arguments.electron_entries {
-        electron_apps::write_the_electron_entries(out, &config.electron.apps);
-    }
+    let electron_entries = arguments
+        .electron_entries
+        .clone()
+        .map(|out| ElectronEntries::of_this_process(out, &config.electron));
 
     let mut event_loop: EventLoop<CalloopData> = EventLoop::try_new()?;
     let display: Display<DomicileCompositor> = Display::new()?;
@@ -1027,6 +1026,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
         ),
     );
+    if let Some(entries) = electron_entries {
+        hub.electron_entries
+            .set(entries)
+            .unwrap_or_else(|_| unreachable!("the hub was made above"));
+    }
     // Before any chrome connects, so a page that asks hears them at once and
     // there is none to tell.
     let _ = hub.keymaps.list(Listed {
@@ -1445,7 +1449,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         hub,
         scope_clients: arguments.scope_clients,
         launched: launched.clone(),
-        electron_entries: arguments.electron_entries.clone(),
         toplevels: Vec::new(),
         app_bounds: HashMap::new(),
         app_zoom: HashMap::new(),

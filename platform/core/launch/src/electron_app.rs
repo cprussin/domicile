@@ -9,9 +9,14 @@
 //! app: a directory holding `app.asar`, or an unpacked `app/`; or until one is
 //! an app itself, by its `package.json`, as a generic Electron is given.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read as _;
+use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
 
 use domicile_xdg::mime_apps::launch_command;
 
@@ -99,7 +104,7 @@ pub fn electron_app(
         path: start.display().to_string(),
         why: why.to_string(),
     })?;
-    let resources = resources(&start, WRAPPERS)
+    let resources = resources(&start, WRAPPERS, &|_| true, &mut HashSet::new())
         .or_else(|| package(&start))
         .ok_or_else(|| ElectronError::NotElectron {
             target: target.to_string(),
@@ -129,6 +134,28 @@ fn own_command(argv: Vec<String>) -> Vec<String> {
         Some(dashes) if copied && dashes + 1 < argv.len() => argv[dashes + 1..].to_vec(),
         _ => argv,
     }
+}
+
+/// The app directory an installed `program` leads to, as [`electron_app`]
+/// finds it, when it is Electron's for sure: an app with no `resources/` of
+/// its own counts only if the wrapper naming it starts an Electron, as a Node
+/// program is a `package.json` and its `main` too.
+pub fn installed_app(program: &Path) -> Option<PathBuf> {
+    resources(
+        &fs::canonicalize(program).ok()?,
+        WRAPPERS,
+        &starts_electron,
+        &mut HashSet::new(),
+    )
+}
+
+/// Whether `script` names a program called `electron`, or `electron39`.
+fn starts_electron(script: &str) -> bool {
+    script
+        .split(|c: char| !(c.is_ascii_alphanumeric() || "/._+-".contains(c)))
+        .filter_map(|word| word.rsplit('/').next())
+        .filter_map(|name| name.strip_prefix("electron"))
+        .any(|version| version.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Where `program`, which starts `target`, is: relative to `here` if it
@@ -164,8 +191,16 @@ fn program(
 /// - A script that starts a Nix FHS sandbox, through what the sandbox's own
 ///   init script starts, found under the sandbox's root.
 /// - When none of those lead to one, a path a script names that is an app
-///   itself: see [`package`].
-fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
+///   itself, if `may_be_package` takes the script: see [`package`].
+///
+/// `followed` holds the files read on the way, so scripts that name each
+/// other are read once.
+fn resources(
+    at: &Path,
+    wrappers: usize,
+    may_be_package: &dyn Fn(&str) -> bool,
+    followed: &mut HashSet<PathBuf>,
+) -> Option<PathBuf> {
     if at.is_dir() {
         let above = at.parent().filter(|_| at.ends_with("app"));
         return [at.to_path_buf(), at.join("resources")]
@@ -181,7 +216,7 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
             return Some(beside);
         }
     }
-    if wrappers == 0 {
+    if wrappers == 0 || !followed.insert(at.to_path_buf()) {
         return None;
     }
     let text = compiled_wrapper_command(at).or_else(|| script_text(at))?;
@@ -191,16 +226,24 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
         .collect();
     named
         .iter()
-        .find_map(|named| resources(named, wrappers - 1))
+        .find_map(|named| resources(named, wrappers - 1, may_be_package, followed))
         .or_else(|| {
+            let programs: Vec<String> = named.iter().filter_map(|init| bare_exec(init)).collect();
             named
                 .iter()
-                .flat_map(|root| named.iter().map(move |init| (root, init)))
-                .filter_map(|(root, init)| Some(root.join("usr/bin").join(bare_exec(init)?)))
+                .map(|root| root.join("usr/bin"))
+                .filter(|root| root.is_dir())
+                .flat_map(|root| programs.iter().map(move |program| root.join(program)))
                 .filter_map(|program| fs::canonicalize(program).ok())
-                .find_map(|program| resources(&program, wrappers - 1))
+                .find_map(|program| resources(&program, wrappers - 1, may_be_package, followed))
         })
-        .or_else(|| named.iter().find_map(|named| package(named)))
+        .or_else(|| {
+            if may_be_package(&text) {
+                named.iter().find_map(|named| package(named))
+            } else {
+                None
+            }
+        })
 }
 
 /// The app's own directory, when `at` is one or its `main`, as a generic
@@ -242,13 +285,21 @@ fn bare_exec(init: &Path) -> Option<String> {
 /// one: never a device such as /dev/zero, which a script may name.
 fn script_text(at: &Path) -> Option<String> {
     let meta = fs::metadata(at).ok()?;
-    if meta.is_file() && meta.len() <= SCRIPT_MAX {
+    if meta.is_file() && meta.len() <= SCRIPT_MAX && starts_with(at, b"#!") {
         let text = fs::read(at).ok()?;
-        text.starts_with(b"#!")
-            .then(|| String::from_utf8_lossy(&text).into_owned())
+        Some(String::from_utf8_lossy(&text).into_owned())
     } else {
         None
     }
+}
+
+/// Whether the file `at` starts with `bytes`, without reading the rest: most
+/// programs are megabytes and no wrapper.
+fn starts_with(at: &Path, bytes: &[u8]) -> bool {
+    let mut start = vec![0; bytes.len()];
+    fs::File::open(at)
+        .and_then(|mut file| file.read_exact(&mut start))
+        .is_ok_and(|()| start == bytes)
 }
 
 /// Whether `dir` holds an Electron app as `resources/` does.
@@ -268,6 +319,25 @@ fn named_paths(script: &str) -> impl Iterator<Item = &str> + '_ {
 /// The name the app in `resources` gives itself: its package's
 /// `productName`, else its `name`, as Electron's `app.getName()` does.
 pub fn app_name(resources: &Path) -> Result<String, String> {
+    let package = app_package(resources)?;
+    ["productName", "name"]
+        .iter()
+        .find_map(|key| package.get(key).and_then(serde_json::Value::as_str))
+        .map(str::to_string)
+        .ok_or_else(|| "its package.json has no productName or name".to_string())
+}
+
+/// The `name` in the package of the app in `resources`, which Domicile knows
+/// an app by.
+pub fn package_name(resources: &Path) -> Result<String, String> {
+    app_package(resources)?["name"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "its package.json has no name".to_string())
+}
+
+/// The `package.json` of the app in `resources`.
+fn app_package(resources: &Path) -> Result<serde_json::Value, String> {
     let asar = resources.join("app.asar");
     let read =
         |at: &Path| fs::read(at).map_err(|why| format!("cannot read {}: {why}", at.display()));
@@ -280,13 +350,7 @@ pub fn app_name(resources: &Path) -> Result<String, String> {
     } else {
         asar_package(&asar).map_err(|why| format!("cannot read {}: {why}", asar.display()))?
     };
-    let package: serde_json::Value =
-        serde_json::from_slice(&package).map_err(|why| format!("its package.json: {why}"))?;
-    ["productName", "name"]
-        .iter()
-        .find_map(|key| package.get(key).and_then(serde_json::Value::as_str))
-        .map(str::to_string)
-        .ok_or_else(|| "its package.json has no productName or name".to_string())
+    serde_json::from_slice(&package).map_err(|why| format!("its package.json: {why}"))
 }
 
 /// The journal name for what the app `target` names, in `resources`, writes:
@@ -307,42 +371,75 @@ pub fn journal_name(target: &str, resources: &Path) -> String {
     }
 }
 
+/// An archive's index, of which only the package's own entry is read: the rest
+/// is often megabytes.
+#[derive(Deserialize)]
+struct AsarIndex {
+    files: AsarFiles,
+}
+
+#[derive(Deserialize)]
+struct AsarFiles {
+    #[serde(rename = "package.json")]
+    package: Option<AsarFile>,
+}
+
+#[derive(Deserialize)]
+struct AsarFile {
+    #[serde(default)]
+    unpacked: bool,
+    offset: Option<String>,
+    size: Option<u64>,
+}
+
 /// The `package.json` an `app.asar` holds. The archive opens with a pickle
 /// giving its header's size, then the header, a pickle holding a JSON
 /// index whose offsets count from the header's end. A file the index calls
-/// unpacked is in the directory beside the archive.
+/// unpacked is in the directory beside the archive. Reads only those parts: an
+/// archive is often hundreds of megabytes.
 fn asar_package(asar: &Path) -> Result<Vec<u8>, String> {
-    let bytes = fs::read(asar).map_err(|why| why.to_string())?;
-    let word = |at: usize| -> Result<usize, String> {
-        bytes
-            .get(at..at + 4)
-            .map(|word| u32::from_le_bytes(word.try_into().expect("four bytes")) as usize)
-            .ok_or_else(|| "it ends inside its header".to_string())
+    let archive = fs::File::open(asar).map_err(|why| why.to_string())?;
+    let length = archive.metadata().map_err(|why| why.to_string())?.len();
+    let part = |at: u64, size: u64, what: &str| -> Result<Vec<u8>, String> {
+        match at.checked_add(size) {
+            Some(end) if end <= length => {
+                let mut bytes = vec![0; size as usize];
+                archive
+                    .read_exact_at(&mut bytes, at)
+                    .map(|()| bytes)
+                    .map_err(|why| why.to_string())
+            }
+            _ => Err(format!("it ends inside {what}")),
+        }
+    };
+    let word = |at: u64| -> Result<u64, String> {
+        part(at, 4, "its header")
+            .map(|word| u32::from_le_bytes(word.try_into().expect("four bytes")).into())
     };
     let header_size = word(4)?;
-    let json_size = word(12)?;
-    let json = bytes
-        .get(16..16 + json_size)
-        .ok_or_else(|| "it ends inside its index".to_string())?;
-    let index: serde_json::Value =
-        serde_json::from_slice(json).map_err(|why| format!("its index: {why}"))?;
-    let entry = &index["files"]["package.json"];
-    if entry["unpacked"] == true {
+    let json = part(16, word(12)?, "its index")?;
+    let index: AsarIndex =
+        serde_json::from_slice(&json).map_err(|why| format!("its index: {why}"))?;
+    let entry = index
+        .files
+        .package
+        .ok_or_else(|| "its index has no package.json".to_string())?;
+    if entry.unpacked {
         let beside = asar.with_extension("asar.unpacked").join("package.json");
         return fs::read(&beside).map_err(|why| format!("{}: {why}", beside.display()));
     }
-    let offset: usize = entry["offset"]
-        .as_str()
+    let offset: u64 = entry
+        .offset
         .and_then(|offset| offset.parse().ok())
-        .ok_or_else(|| "its index has no package.json".to_string())?;
-    let size = entry["size"]
-        .as_u64()
-        .ok_or_else(|| "its index gives package.json no size".to_string())? as usize;
-    let start = (8 + header_size).checked_add(offset);
-    start
-        .and_then(|start| bytes.get(start..start.checked_add(size)?))
-        .map(<[u8]>::to_vec)
-        .ok_or_else(|| "it ends inside package.json".to_string())
+        .ok_or_else(|| "its index gives package.json no offset".to_string())?;
+    let size = entry
+        .size
+        .ok_or_else(|| "its index gives package.json no size".to_string())?;
+    part(
+        (8 + header_size).saturating_add(offset),
+        size,
+        "package.json",
+    )
 }
 
 /// The sizes an icon is looked for at in a package's own `hicolor` theme,

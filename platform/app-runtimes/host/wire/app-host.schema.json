@@ -372,6 +372,26 @@
           ]
         },
         {
+          "description": "The Electron apps installed, by name.",
+          "type": "object",
+          "properties": {
+            "apps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InstalledElectronApp"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "electron_apps"
+            }
+          },
+          "required": [
+            "type",
+            "apps"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "type": {
@@ -1003,6 +1023,18 @@
             "type": {
               "type": "string",
               "const": "config_extensions"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "electron_apps"
             }
           },
           "required": [
@@ -2063,6 +2095,32 @@
         "profile",
         "account",
         "last_import"
+      ]
+    },
+    "InstalledElectronApp": {
+      "description": "An Electron app installed on the computer.",
+      "type": "object",
+      "properties": {
+        "can_run": {
+          "description": "Whether the engine runs it, as far as Domicile knows. One it doesn't\nkeeps its own Electron unless `electron.apps` lists it.",
+          "type": "boolean"
+        },
+        "ids": {
+          "description": "Its desktop file ids, the one menus show first: VS Code has a second\nentry for its links.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The first entry's `Name`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ids",
+        "name",
+        "can_run"
       ]
     },
     "InstalledTheme": {

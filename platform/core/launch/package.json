@@ -284,7 +284,7 @@
         "files": {
           "src/bin/domicile-xdg-email.rs": 1,
           "src/bin/domicile-xdg-open.rs": 1,
-          "src/bin/domicile.rs": 24,
+          "src/bin/domicile.rs": 25,
           "src/cli.rs": 1,
           "src/components.rs": 1,
           "src/compositor_socket.rs": 1,
@@ -294,7 +294,7 @@
           "src/supervise.rs": 2,
           "src/trace.rs": 2
         },
-        "why": "Programs named at run time, each from where the desktop's own setup says: the services and recorder the user's config names (domicile.rs's service and recorder, supervise.rs); the builder, Electron host and perfetto from components.rs's installed paths or their overrides (domicile.rs's builder runs and Electron host); the domicile command beside its own executable, for links, agents and MCP (domicile-xdg-open.rs, domicile-xdg-email.rs, components.rs, domicile.rs's agent and MCP runs); an Electron app's own command when it can't run on the engine, and the app's wrappers it follows (domicile.rs's fallback, electron_wrapper.rs); and the program a screen-awake hold runs (idle_inhibit.rs). Each start's environment comes from the user's config and the session (domicile.rs's envs, supervise.rs), and electron_wrapper.rs sets BASH_ENV, DOMICILE_ELECTRON_LAUNCH and DOMICILE_ELECTRON_RECORDER so an app's bash wrapper reports what it would run. spawn.rs names the engine and the compositor, and trace.rs perfetto's two programs, each by its installed path, for supervise.rs to start. cli.rs, domicile.rs and compositor_socket.rs pass on the command to run: what domicile exec or inhibit-idle was given, the app domicile open found for a file, and what an agent asks to launch."
+        "why": "Programs named at run time, each from where the desktop's own setup says: the services and recorder the user's config names (domicile.rs's service and recorder, supervise.rs); the builder, Electron host and perfetto from components.rs's installed paths or their overrides (domicile.rs's builder runs and Electron host); the domicile command beside its own executable, for links, agents and MCP (domicile-xdg-open.rs, domicile-xdg-email.rs, components.rs, domicile.rs's agent and MCP runs); an Electron app's own command, which the desktop starts once the user presses Use its own browser on the notification that it couldn't open on the engine, and the app's wrappers it follows (domicile.rs's start_on_its_own, electron_wrapper.rs); and the program a screen-awake hold runs (idle_inhibit.rs). Each start's environment comes from the user's config and the session (domicile.rs's envs, supervise.rs), and electron_wrapper.rs sets BASH_ENV, DOMICILE_ELECTRON_LAUNCH and DOMICILE_ELECTRON_RECORDER so an app's bash wrapper reports what it would run. spawn.rs names the engine and the compositor, and trace.rs perfetto's two programs, each by its installed path, for supervise.rs to start. cli.rs, domicile.rs and compositor_socket.rs pass on the command to run: what domicile exec or inhibit-idle was given, the app domicile open found for a file, and what an agent asks to launch."
       },
       "curl": {
         "files": {
