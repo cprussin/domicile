@@ -1,23 +1,13 @@
-import { CodeBlock } from "../code/CodeBlock";
 import { Chapter } from "./Chapter";
-import { TRY } from "./try-command";
+import { TrySteps } from "./TrySteps";
 
-/** The one command that runs the desktop in a window. */
-export const Try = ({ heading }: { heading?: "h1" | "h2" }) => (
+/** How to try it, on the plain page. The desk has a panel for it. */
+export const Try = () => (
   <Chapter
-    heading={heading}
     id="try"
-    lede={
-      <>
-        Manganese in a window on the desktop you have now. Nothing to install
-        but <a href="https://nixos.org/download">Nix</a>.
-      </>
-    }
+    lede="Domicile, in a window on the desktop you have now."
     title="Try it tonight."
   >
-    <CodeBlock code={TRY} copy language="bash" />
-    <p>
-      <a href="/docs/install">Every way to install</a>
-    </p>
+    <TrySteps />
   </Chapter>
 );

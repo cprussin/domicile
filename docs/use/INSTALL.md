@@ -113,6 +113,21 @@ Log out, and pick **Domicile** in your login screen. It starts manganese.
 
 Then read [First steps](FIRST-STEPS.md).
 
+## Stop the Chromepocalypse
+
+Your Electron apps, such as Slack, Element and VSCodium, share the browser
+built into the desktop instead of each running a Chromium of its own. There's
+nothing to turn on:
+
+- **Sign in once more.** An app starts with nothing saved the first time it
+  runs here.
+- **To give an app its own Chromium back,** turn it off in **Settings**, then
+  **Apps**. Then quit it and open it again.
+- **A few apps keep their own:** the ones known not to run here yet, and apps
+  from Flatpak and Snap.
+
+More in [Electron apps](ELECTRON-APPS.md).
+
 ## Try it first
 
 With [Nix](https://nixos.org/download), run manganese in a window on your

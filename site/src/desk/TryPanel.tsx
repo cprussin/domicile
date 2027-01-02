@@ -1,11 +1,10 @@
 "use client";
 
 import type { BarMenu } from "@domicile-desktop/showcase-kit/bar-menus";
-import { CopyButton } from "@domicile-desktop/site-kit/CopyButton";
 import { useEffect, useRef } from "react";
 
 import { css } from "../../styled-system/css";
-import { TRY } from "../home/try-command";
+import { TrySteps } from "../home/TrySteps";
 import { Accent } from "../page/Accent";
 
 /** The button in Manganese's bar that opens the panel, from itself. */
@@ -39,14 +38,17 @@ export const tryMenu = (
   groups: [
     [
       { label: "In a window, tonight", run: () => tryIt() },
-      { label: "Every way to install", run: () => open("/docs/install") },
+      {
+        label: "Every way to install",
+        run: () => open("/docs/manganese/install"),
+      },
     ],
   ],
   name: "Try it",
 });
 
 /**
- * The one command that runs the desktop for real, in a panel under `from`, or
+ * How to run the desktop for real, in a panel under `from`, or
  * in the middle of the desk with no button to come from.
  */
 export const TryPanel = ({
@@ -113,24 +115,7 @@ export const TryPanel = ({
         <h2 className={titleStyles} id="try-panel-title">
           Try it tonight.
         </h2>
-        <p className={ledeStyles}>
-          The real thing, in a window on the desktop you have now. Nothing to
-          install but{" "}
-          <a href="https://nixos.org/download" rel="noopener" target="_blank">
-            Nix
-          </a>
-          .
-        </p>
-        <div className={commandStyles}>
-          <code>{TRY}</code>
-          <CopyButton text={TRY} />
-        </div>
-        <p className={moreStyles}>
-          No Nix?{" "}
-          <a href="/docs/install" rel="noopener" target="_blank">
-            Every way to install
-          </a>
-        </p>
+        <TrySteps />
       </div>
     </Accent>
   );
@@ -158,7 +143,6 @@ const buttonStyles = css({
 const panelStyles = css({
   _focusVisible: { outline: "none" },
   _motionSafe: { animation: "panelIn 180ms {easings.out}" },
-  "& a": { color: "accent", textDecoration: "underline" },
   "&[data-from=nowhere]": {
     insetBlockStart: "20%",
     insetInline: 0,
@@ -187,28 +171,3 @@ const titleStyles = css({
   letterSpacing: "tight",
   lineHeight: "none",
 });
-const ledeStyles = css({ color: "muted", textWrap: "pretty" });
-// Dark in both themes, as code blocks are.
-const commandStyles = css({
-  "& button": { color: "syntax.plain" },
-  "& code": {
-    _before: { color: "syntax.function", content: '"$ "' },
-    fontFamily: "code",
-    fontSize: "sm",
-    minInlineSize: 0,
-    overflowX: "auto",
-    whiteSpace: "nowrap",
-  },
-  alignItems: "center",
-  backgroundColor: "syntax.ground",
-  border: "1px solid {colors.border}",
-  borderRadius: "lg",
-  color: "syntax.plain",
-  display: "grid",
-  gap: 3,
-  gridTemplateColumns: "minmax(0, 1fr) auto",
-  paddingBlock: 2.5,
-  paddingInlineEnd: 2.5,
-  paddingInlineStart: 4,
-});
-const moreStyles = css({ color: "muted", fontSize: "sm" });

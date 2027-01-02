@@ -13,7 +13,7 @@ test("the button opens the panel from itself", async () => {
   expect(pressed).toEqual([button]);
 });
 
-test("the panel has the command, and the ways to install without Nix", () => {
+test("the panel has the command, the ways to install, and what to know first", () => {
   render(<TryPanel from={undefined} onClose={() => undefined} />);
 
   const panel = screen.getByRole("dialog", { name: "Try it tonight." });
@@ -21,9 +21,13 @@ test("the panel has the command, and the ways to install without Nix", () => {
   expect(panel).toHaveTextContent(
     "nix run github:cprussin/domicile/release#manganese",
   );
+  expect(screen.getByRole("link", { name: "Fedora" })).toHaveAttribute(
+    "href",
+    "/docs/manganese/install",
+  );
   expect(
-    screen.getByRole("link", { name: "Every way to install" }),
-  ).toHaveAttribute("href", "/docs/install");
+    screen.getByRole("link", { name: "Before you run it" }),
+  ).toHaveAttribute("href", "/docs/manganese/install#try-it-first");
 });
 
 test("Escape closes the panel, and hands the keyboard back to its button", async () => {

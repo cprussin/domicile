@@ -2,6 +2,7 @@ import { css } from "../../styled-system/css";
 import { Media } from "../media/Media";
 import { LinkButton } from "../page/LinkButton";
 import { OneChromium } from "./OneChromium";
+import { TryTonight } from "./TryTonight";
 
 type Props = {
   /** `window` when it fills a window of the desk on the homepage. */
@@ -33,9 +34,7 @@ export const Compositor = ({ where }: Props) => (
           Electron apps too. The least Chromium you&apos;ll ever run.
         </p>
         <div className={actionsStyles}>
-          <LinkButton href="/docs/install" size="lg">
-            Try it tonight
-          </LinkButton>
+          <TryTonight where={where} />
           <LinkButton href="/docs/how-it-works" size="lg" variant="outline">
             How it works
           </LinkButton>
